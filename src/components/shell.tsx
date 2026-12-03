@@ -15,6 +15,7 @@ import { FocusToggle } from "./learning-feedback";
 import { StudyTabs, studyLocation } from "./study-navigation";
 import { useProgress } from "@/lib/progress";
 import { playSound } from "@/lib/sounds";
+import { accountsOrigin } from "@/lib/published-site";
 
 const primary = [
   { href: "/today", label: "today", icon: House, tone: "today" },
@@ -35,7 +36,7 @@ const tools = [
 ] as const;
 type NavItem = typeof primary[number];
 
-export function Shell({ children }: { children: React.ReactNode }) {
+export function Shell({ children, compactAccount = false }: { children: React.ReactNode; compactAccount?: boolean }) {
   const pathname = usePathname();
   const { ready, progress, storageError, syncStatus, retrySave, setTheme, conflict, resolveConflict, exportProgress } = useProgress();
   const { t, locale } = useExamText();
@@ -62,6 +63,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     document.addEventListener("click", click);
     return () => document.removeEventListener("click", click);
   }, [ready, progress.soundMuted, progress.soundVolume]);
+
+  if (compactAccount && pathname === "/account") return <main>{children}</main>;
 
   function navLink(item: NavItem, mobile = false) {
     const { href, label, icon: Icon } = item;
@@ -106,7 +109,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               onClick={() => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")}>
               <Sun className="sun-icon" size={18} /><Moon className="moon-icon" size={18} />
             </button>
-            {!focus && process.env.NEXT_PUBLIC_ORNEK_GUEST !== "1" && <Link href="/account" className="account-link" aria-label={t("account")}>
+            {!focus && (process.env.NEXT_PUBLIC_ORNEK_GUEST !== "1" || accountsOrigin) && <Link href="/account" className="account-link" aria-label={t("account")}>
               <UserRound size={18} aria-hidden="true" /><span>{user?.name ?? t("signIn")}</span>
             </Link>}
             {!focus && <>

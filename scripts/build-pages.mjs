@@ -1,6 +1,12 @@
-import { cpSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+
+const [owner, repository] = (process.env.GITHUB_REPOSITORY || "").split("/");
+const basePath = process.env.ORNEK_PAGES_BASE_PATH ?? (repository === owner + ".github.io" ? "" : "/Ornek-Study");
+const connectionFile = "public/ornek-account-service.json";
+const accountsOrigin = process.env.NEXT_PUBLIC_ORNEK_ACCOUNTS_ORIGIN
+  ?? (existsSync(connectionFile) ? JSON.parse(readFileSync(connectionFile, "utf8")).origin : "");
 
 const staged = mkdtempSync(".next-pages-");
 try {
@@ -10,9 +16,20 @@ try {
   for (const path of ["api", "account", "brand", ...["lab", "library", "notebook"].map(kind => "workspace/" + kind + "/[id]")]) {
     rmSync(resolve(staged, "src/app", path), { recursive: true });
   }
+  if (accountsOrigin) {
+    const dir = resolve(staged, "src/app/account");
+    mkdirSync(dir);
+    writeFileSync(resolve(dir, "page.tsx"), 'export { HostedAccountPage as default } from "@/components/hosted-account-page";\n');
+  }
   const result = spawnSync(process.execPath, [resolve("node_modules/next/dist/bin/next"), "build", "--webpack"], {
     cwd: staged, stdio: "inherit",
-    env: { ...process.env, ORNEK_GITHUB_PAGES: "1", NEXT_PUBLIC_ORNEK_GUEST: "1" },
+    env: {
+      ...process.env,
+      ORNEK_GITHUB_PAGES: "1",
+      NEXT_PUBLIC_ORNEK_GUEST: "1",
+      NEXT_PUBLIC_ORNEK_BASE_PATH: basePath,
+      NEXT_PUBLIC_ORNEK_ACCOUNTS_ORIGIN: accountsOrigin,
+    },
   });
   if (result.status !== 0) process.exitCode = result.status || 1;
   else {

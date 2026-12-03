@@ -11,6 +11,7 @@ import "./exam.css";
 import "./scratchpad.css";
 import { AccountBoundary } from "@/components/account-boundary";
 import { Shell } from "@/components/shell";
+import { studySiteOrigin } from "@/lib/published-site";
 
 export const metadata: Metadata = {
   title: {
@@ -30,7 +31,7 @@ export default function RootLayout({
     <html lang="ru" suppressHydrationWarning>
       <body>
         <AccountBoundary>
-          <Shell>{children}</Shell>
+          <Shell compactAccount={Boolean(studySiteOrigin)}>{children}</Shell>
         </AccountBoundary>
       </body>
     </html>

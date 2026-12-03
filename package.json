@@ -12,19 +12,28 @@
     "test:accounts": "node tests/accounts.mjs"
   },
   "dependencies": {
+    "@better-auth/core": "1.7.25",
     "@fontsource/inter": "^5.2.8",
+    "@zxcvbn-ts/core": "^4.3.0",
+    "@zxcvbn-ts/language-common": "^4.2.0",
+    "@zxcvbn-ts/language-en": "^4.1.2",
     "better-auth": "^1.7.25",
     "katex": "^0.16.22",
     "lucide-react": "^0.468.0",
     "mathjs": "^15.2.0",
     "next": "16.4.6",
+    "nodemailer": "10.6.3",
+    "pg": "^8.23.1",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.0",
     "@types/katex": "^0.16.7",
     "@types/node": "^24.0.0",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "eslint": "^9.39.5",

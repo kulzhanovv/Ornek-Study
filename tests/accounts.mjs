@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 const require = createRequire(import.meta.url);
 require("./register.cjs");
 const { mergeProgress } = require("../src/lib/progress-merge.ts");
@@ -29,15 +32,69 @@ async function request(path, { cookie, body, origin = base, method } = {}) {
 }
 const suffix = randomUUID();
 const password = "Test-only-Password-47!";
-const a = await request("/api/auth/sign-up/email", {
-  body: { name: "Test A", email: `a-${suffix}@example.test`, password },
-});
-assert.equal(a.status, 200, JSON.stringify(a.data));
-assert.ok(a.cookie);
-const b = await request("/api/auth/sign-up/email", {
-  body: { name: "Test B", email: `b-${suffix}@example.test`, password },
-});
-assert.equal(b.status, 200);
+const mailDir = process.env.TEST_MAIL_DIR;
+const verifyReturn = "/account?verified=1";
+const resetReturn = "/account?reset=1";
+const emailA = "a-" + suffix + "@example.test";
+const emailB = "b-" + suffix + "@example.test";
+
+async function mailFor(email, kind, count = 1) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const files = await readdir(mailDir).catch(error => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    const inbox = [];
+    for (const file of files) {
+      if (!file.endsWith(".json")) continue;
+      const contents = await readFile(join(mailDir, file), "utf8");
+      // The local delivery thread may still be writing the file.
+      if (!contents.endsWith("}")) continue;
+      const mail = JSON.parse(contents);
+      if (mail.email === email && mail.kind === kind) inbox.push(mail);
+    }
+    if (inbox.length >= count) return inbox[0];
+    await delay(125);
+  }
+  assert.fail("Expected account email to reach the isolated local outbox.");
+}
+
+async function createAccount(name, email) {
+  const signup = await request("/api/auth/sign-up/email", {
+    body: { name, email, password, callbackURL: verifyReturn },
+  });
+  assert.equal(signup.status, 200, JSON.stringify(signup.data));
+  if (!mailDir) {
+    assert.ok(signup.cookie);
+    return signup;
+  }
+
+  assert.equal(signup.data.token, null);
+  const signIn = () => request("/api/auth/sign-in/email", { body: { email, password } });
+  const blocked = await signIn();
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.data.code, "EMAIL_NOT_VERIFIED");
+  const mail = await mailFor(email, "verify");
+  assert.equal(new URL(mail.url).origin, base);
+  if (email === emailA) {
+    const resend = await request("/api/auth/send-verification-email", {
+      body: { email, callbackURL: verifyReturn },
+    });
+    assert.equal(resend.status, 200);
+    await mailFor(email, "verify", 2);
+  }
+  const confirmation = await fetch(mail.url, { redirect: "manual" });
+  assert.equal(confirmation.status, 302);
+  assert.equal(new URL(confirmation.headers.get("location"), base).search, "?verified=1");
+  const session = await signIn();
+  assert.equal(session.status, 200);
+  assert.ok(session.cookie);
+  assert.equal(session.data.user.emailVerified, true);
+  return session;
+}
+
+const a = await createAccount("Test A", emailA);
+const b = await createAccount("Test B", emailB);
 assert.equal((await request("/api/progress")).status, 401);
 const initial = await request("/api/progress", { cookie: a.cookie });
 assert.equal(initial.status, 200);
@@ -207,3 +264,92 @@ assert.deepEqual(recovered.examPreparation, payload.progress.examPreparation);
 assert.deepEqual(recovered.attempts.at(-1), local.attempts.at(-1));
 assert.equal(recovered.practiceSupport["quadratic-roots"].solutionViewed, true);
 console.log("PASS: accounts, isolation, CSRF, validation, 409 merge/retry recovery and learning evidence persistence.");
+
+if (mailDir) {
+  const requestReset = email => request("/api/auth/request-password-reset", {
+    body: { email, redirectTo: resetReturn },
+  });
+  const existing = await requestReset(emailA);
+  const unknown = await requestReset("unknown-" + suffix + "@example.test");
+  assert.equal(existing.status, 200);
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(existing.data, unknown.data);
+  const mail = await mailFor(emailA, "reset");
+  assert.equal(new URL(mail.url).origin, base);
+  const follow = await fetch(mail.url, { redirect: "manual" });
+  assert.equal(follow.status, 302);
+  const callback = new URL(follow.headers.get("location"), base);
+  assert.equal(callback.pathname, "/account");
+  assert.equal(callback.searchParams.get("reset"), "1");
+  const token = callback.searchParams.get("token");
+  assert.ok(token);
+  const newPassword = "New-test-Password-39!";
+  const apply = value => request("/api/auth/reset-password", { body: { token, newPassword: value } });
+  assert.equal((await apply("too-short")).status, 400);
+  assert.equal((await apply(newPassword)).status, 200);
+  assert.equal((await apply(newPassword)).status, 400);
+  assert.equal((await request("/api/progress", { cookie: again.cookie })).status, 401);
+  assert.equal((await request("/api/auth/sign-in/email", { body: { email: emailA, password } })).status, 401);
+  const afterReset = await request("/api/auth/sign-in/email", { body: { email: emailA, password: newPassword } });
+  assert.equal(afterReset.status, 200);
+  assert.equal(afterReset.data.user.id, a.data.user.id);
+  assert.deepEqual((await request("/api/progress", { cookie: afterReset.cookie })).data.progress, recovered);
+  console.log("PASS: verification required, resend, neutral reset response, single-use reset link, session revocation and data retention.");
+}
+
+// Username accounts keep recovery and study data independent from email delivery.
+const username = "student_" + suffix.slice(0, 8);
+const credentials = { name: "Ученик Ornek", username, password: "fJ7!x4%SqM" };
+const registerUsername = body => request("/api/auth/register-username", { body });
+for (const weak of ["ааааааааааааааа", "1234567890", "password12345"]) {
+  const rejected = await registerUsername({ ...credentials, password: weak });
+  assert.equal(rejected.status, 400, JSON.stringify(rejected.data));
+  assert.equal(rejected.data.code, "WEAK_PASSWORD");
+}
+const signed = await registerUsername(credentials);
+assert.equal(signed.status, 200, JSON.stringify(signed.data));
+assert.equal(signed.cookie, "");
+assert.equal(signed.data.recoveryCodes.length, 5);
+assert.equal(new Set(signed.data.recoveryCodes).size, 5);
+const duplicate = await registerUsername({ ...credentials, username: username.toUpperCase() });
+assert.equal(duplicate.status, 409, JSON.stringify(duplicate.data));
+assert.equal(duplicate.data.code, "USERNAME_TAKEN");
+
+const usernameSession = await request("/api/auth/sign-in/username", {
+  body: { username, password: credentials.password },
+});
+assert.equal(usernameSession.status, 200);
+assert.ok(usernameSession.cookie);
+const currentUser = (await request("/api/auth/get-session", { cookie: usernameSession.cookie })).data.user;
+assert.equal(currentUser.username, username);
+const accountProgress = (await request("/api/progress", { cookie: usernameSession.cookie })).data.progress;
+const studyProgress = { ...accountProgress, completedLessons: { quadratic: "2026-11-15" } };
+assert.equal((await request("/api/progress", {
+  cookie: usernameSession.cookie,
+  method: "PUT",
+  body: { ownerId: currentUser.id, revision: 0, progress: studyProgress },
+})).status, 200);
+
+const recover = (code, password) => request("/api/auth/recover-username", { body: { username, code, password } });
+const signInUsername = password => request("/api/auth/sign-in/username", {
+  body: { username: username.toUpperCase(), password },
+});
+const code = signed.data.recoveryCodes[0];
+assert.equal((await recover(code, "aaaaaaaaaaaa111")).status, 400);
+const newPassword = "Jr9$wm2%Tq";
+const recoveredUsername = await recover(code, newPassword);
+assert.equal(recoveredUsername.status, 200, JSON.stringify(recoveredUsername.data));
+assert.equal((await recover(code, newPassword)).data.code, "INVALID_RECOVERY_CODE");
+assert.equal((await request("/api/progress", { cookie: usernameSession.cookie })).status, 401);
+assert.equal((await signInUsername(credentials.password)).status, 401);
+const signedAgain = await signInUsername(newPassword);
+assert.equal(signedAgain.status, 200);
+assert.deepEqual((await request("/api/progress", { cookie: signedAgain.cookie })).data.progress, studyProgress);
+
+const renew = password => request("/api/auth/renew-recovery-codes", { cookie: signedAgain.cookie, body: { password } });
+assert.equal((await renew("incorrect")).status, 401);
+const renewed = await renew(newPassword);
+assert.equal(renewed.status, 200, JSON.stringify(renewed.data));
+assert.equal(renewed.data.recoveryCodes.length, 5);
+assert.equal((await recover(signed.data.recoveryCodes[1], newPassword)).data.code, "INVALID_RECOVERY_CODE");
+console.log("PASS: 10-character strong passwords, weak-password rejection, unique usernames, single-use backup codes, rotation and data retention.");

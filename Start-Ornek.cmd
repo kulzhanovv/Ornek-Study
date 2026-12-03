@@ -11,6 +11,9 @@ set NEED_INSTALL=0
 if not exist node_modules\next\dist\bin\next set NEED_INSTALL=1
 if not exist node_modules\better-auth\package.json set NEED_INSTALL=1
 if not exist node_modules\mathjs\package.json set NEED_INSTALL=1
+if not exist node_modules\nodemailer\package.json set NEED_INSTALL=1
+if not exist node_modules\pg\package.json set NEED_INSTALL=1
+if not exist node_modules\@zxcvbn-ts\core\package.json set NEED_INSTALL=1
 if %NEED_INSTALL%==1 (
  call npm.cmd install
  if errorlevel 1 (

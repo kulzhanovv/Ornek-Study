@@ -14,6 +14,7 @@ import {
   type WorkspaceLocale,
 } from "./workspace/data";
 import { todayKey } from "./dates";
+import { accountsOrigin } from "./published-site";
 import type { ExplanationLevel } from "./content-types";
 import { mergeProgress, ProgressConflict } from "./progress-merge";
 import { importGuestPreparation, readPreparation, type ExamPreparation } from "./exams";
@@ -29,6 +30,24 @@ import {
 export type { Progress, Task, Attempt, Theme } from "./progress-data";
 const STORAGE_KEY = "ornek-study-progress-v1";
 const DRAFT_KEY = "ornek-study-pending-v1:";
+const GUEST_IMPORT_KEY = "ornek-study-guest-import-seen:";
+type GuestImportState = "none" | "offer" | "available";
+
+function guestImportState(userId: string): GuestImportState {
+  try {
+    const guest = readProgress(localStorage.getItem(STORAGE_KEY));
+    const exam = guest.examPreparation;
+    const hasStudyData = guest.tasks.length || guest.attempts.length || guest.graphs.length
+      || guest.workspace.notes.length || guest.workspace.problems.length || guest.workspace.collections.length
+      || guest.lastLesson || Object.keys(guest.completedLessons).length || Object.keys(guest.lessonPositions).length
+      || Object.keys(guest.practiceSupport).length || Object.keys(exam.goals).length || Object.keys(exam.answers).length
+      || Object.keys(exam.skippedTopics ?? {}).length;
+    if (hasStudyData) return localStorage.getItem(GUEST_IMPORT_KEY + userId) ? "available" : "offer";
+  } catch {
+    // An unreadable guest save must not prevent using the signed-in account.
+  }
+  return "none";
+}
 function initialAccountLocale(progress: Progress): WorkspaceLocale {
   try {
     return readProgress(localStorage.getItem(STORAGE_KEY)).workspaceLocale;
@@ -62,6 +81,8 @@ type Context = {
   setLessonPosition: (id: string, block: string) => void;
   setGraphs: (graphs: Progress["graphs"]) => void;
   importGuest: () => boolean;
+  guestImport: GuestImportState;
+  dismissGuestImport: () => void;
   retrySave: () => void;
   updateWorkspace: (change: (data: WorkspaceData) => WorkspaceData) => void;
   setWorkspaceLocale: (locale: WorkspaceLocale) => void;
@@ -80,6 +101,7 @@ export function ProgressProvider({
   const [storageError, setStorageError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("loading");
   const [conflict, setConflict] = useState(false);
+  const [guestImport, setGuestImport] = useState<GuestImportState>("none");
   const acknowledged = useRef(emptyProgress());
   const current = useRef(progress),
     loaded = useRef(false),
@@ -139,7 +161,8 @@ export function ProgressProvider({
     pending.current = null;
     try {
       for (let retry = 0; retry < 4; retry++) {
-      const res = await fetch("/api/progress", {
+      const res = await fetch(accountsOrigin + "/api/progress", {
+        credentials: "include",
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -151,7 +174,7 @@ export function ProgressProvider({
       const result = await res.json();
       if (!res.ok) {
         if (res.status === 409) {
-          const latest = await fetch("/api/progress", { cache: "no-store" });
+          const latest = await fetch(accountsOrigin + "/api/progress", { credentials: "include", cache: "no-store" });
           if (!latest.ok) throw new Error("Не удалось получить актуальное сохранение. Повтори попытку.");
           const remote = await latest.json();
           const remoteProgress = readProgress(JSON.stringify(remote.progress));
@@ -207,7 +230,7 @@ export function ProgressProvider({
       try {
         let restored: Progress;
         if (userId) {
-          const res = await fetch("/api/progress", { cache: "no-store" });
+          const res = await fetch(accountsOrigin + "/api/progress", { credentials: "include", cache: "no-store" });
           if (!res.ok)
             throw new Error("Не удалось загрузить аккаунт. Обнови страницу.");
           const result = await res.json();
@@ -217,6 +240,7 @@ export function ProgressProvider({
         } else restored = readProgress(localStorage.getItem(STORAGE_KEY));
         if (cancelled) return;
         acknowledged.current = restored;
+        if (userId) setGuestImport(guestImportState(userId));
         // An untouched account borrows only the browser language until its first save.
         current.current = userId && revision.current === 0
           ? { ...restored, workspaceLocale: initialAccountLocale(restored) }
@@ -477,7 +501,17 @@ export function ProgressProvider({
       update(value => ({ ...value, examPreparation: readPreparation(change(value.examPreparation)) })),
     [update],
   );
+  const dismissGuestImport = useCallback(() => {
+    if (!userId) return;
+    setGuestImport(state => state === "offer" ? "available" : state);
+    try {
+      localStorage.setItem(GUEST_IMPORT_KEY + userId, "1");
+    } catch {
+      // A blocked browser store only means the offer can reappear next visit.
+    }
+  }, [userId]);
   const importGuest = useCallback(() => {
+    if (!userId || !loaded.current) return false;
     try {
       const guest = readProgress(localStorage.getItem(STORAGE_KEY));
       const graphIds = new Set(
@@ -510,6 +544,7 @@ export function ProgressProvider({
           ...guest.graphs.filter((g) => !v.graphs.some((x) => x.id === g.id)),
         ],
       }));
+      dismissGuestImport();
       return true;
     } catch (error) {
       setStorageError(
@@ -519,7 +554,7 @@ export function ProgressProvider({
       );
       return false;
     }
-  }, [update]);
+  }, [dismissGuestImport, update, userId]);
   return (
     <ProgressContext.Provider
       value={{
@@ -550,6 +585,8 @@ export function ProgressProvider({
         setFocusMode,
         setLessonPosition,
         importGuest,
+        guestImport,
+        dismissGuestImport,
         updateWorkspace,
         setWorkspaceLocale,
         updateExam,

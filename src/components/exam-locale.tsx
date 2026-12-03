@@ -1,5 +1,6 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import { ChevronDown } from "lucide-react";
 import { examText, type ExamTextKey } from "@/lib/exam-text";
 import { examTracks, localize, type Locale, type TrackId } from "@/lib/exams";
@@ -12,9 +13,11 @@ export const languageNames: Record<Locale, string> = {
 };
 const languageShort: Record<Locale, string> = { ru: "RU", kk: "ҚАЗ", en: "EN" };
 
+export const AccountLocale = createContext<Locale | null>(null);
+
 export function useExamText() {
   const { progress } = useProgress();
-  const locale = progress.workspaceLocale;
+  const locale = useContext(AccountLocale) ?? progress.workspaceLocale;
   return {
     locale,
     t: (key: ExamTextKey) => localize(examText[key], locale),
