@@ -16,3 +16,4 @@ data/
 *.sqlite*
 
 .next-preview/
+.next-pages-*/

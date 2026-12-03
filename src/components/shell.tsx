@@ -105,7 +105,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               onClick={() => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")}>
               <Sun className="sun-icon" size={18} /><Moon className="moon-icon" size={18} />
             </button>
-            {!focus && <Link href="/account" className="account-link" aria-label={t("account")}>
+            {!focus && process.env.NEXT_PUBLIC_ORNEK_GUEST !== "1" && <Link href="/account" className="account-link" aria-label={t("account")}>
               <UserRound size={18} aria-hidden="true" /><span>{user?.name ?? t("signIn")}</span>
             </Link>}
             {!focus && <>

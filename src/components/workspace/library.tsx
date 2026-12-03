@@ -1,4 +1,5 @@
 "use client";
+import { workspaceItemHref } from "@/lib/workspace/href";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -78,7 +79,7 @@ export function ProblemLibrary() {
     .map((p) => ({
       ...p,
       kind: "problem" as const,
-      href: `/workspace/library/${p.id}`,
+      href: workspaceItemHref("library", p.id),
       meta: `${t(p.status)} · ${t(p.difficulty)}${p.category ? ` · ${p.category}` : ""}`,
     }));
   return (
@@ -93,7 +94,7 @@ export function ProblemLibrary() {
           className="button"
           disabled={ws.data.problems.length >= 200}
           onClick={() =>
-            router.push(`/workspace/library/${ws.createProblem(t("untitled"))}`)
+            router.push(workspaceItemHref("library", ws.createProblem(t("untitled"))))
           }
         >
           <Plus size={17} />

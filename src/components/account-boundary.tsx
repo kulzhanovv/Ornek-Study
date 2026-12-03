@@ -6,6 +6,11 @@ type User = { id: string; name: string; email: string };
 const AccountContext = createContext<User | null>(null);
 export const useAccount = () => useContext(AccountContext);
 export function AccountBoundary({ children }: { children: ReactNode }) {
+  if (process.env.NEXT_PUBLIC_ORNEK_GUEST === "1") return <ProgressProvider>{children}</ProgressProvider>;
+  return <ServerAccountBoundary>{children}</ServerAccountBoundary>;
+}
+
+function ServerAccountBoundary({ children }: { children: ReactNode }) {
   const { data, isPending, error, refetch } = authClient.useSession();
   if (isPending)
     return <div className="loading-state">Открываем твоё пространство…</div>;

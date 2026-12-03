@@ -10,8 +10,8 @@ export function BrandImage({ variant }: { variant: keyof typeof assets }) {
   const { name, width, height } = assets[variant];
   return (
     <span className={`brand-image brand-image--${variant}`} aria-hidden="true">
-      <Image unoptimized src={`/branding/${name}-light.svg`} alt="" width={width} height={height} className="brand-image-light" />
-      <Image unoptimized src={`/branding/${name}-dark.svg`} alt="" width={width} height={height} className="brand-image-dark" />
+      <Image unoptimized src={`${process.env.NEXT_PUBLIC_ORNEK_GUEST === "1" ? "/Ornek-Study" : ""}/branding/${name}-light.svg`} alt="" width={width} height={height} className="brand-image-light" />
+      <Image unoptimized src={`${process.env.NEXT_PUBLIC_ORNEK_GUEST === "1" ? "/Ornek-Study" : ""}/branding/${name}-dark.svg`} alt="" width={width} height={height} className="brand-image-dark" />
     </span>
   );
 }

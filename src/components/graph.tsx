@@ -1,4 +1,5 @@
 "use client";
+import { workspaceItemHref } from "@/lib/workspace/href";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Minus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { compileExpression, niceStep, sampleCurve } from "@/lib/graph-math";
@@ -490,10 +491,10 @@ export function GraphPage({
                 onClick={() => {
                   const noteId = createNote(
                     title || t("untitled"),
-                    `[${(title || t("experiment")).replace(/[\[\]]/g, "")}](/workspace/lab/${editingId})\n\n${description}`,
+                    `[${(title || t("experiment")).replace(/[\[\]]/g, "")}](${workspaceItemHref("lab", editingId ?? "")})\n\n${description}`,
                     activeGraph?.topicIds ?? [],
                   );
-                  router.push(`/workspace/notebook/${noteId}`);
+                  router.push(workspaceItemHref("notebook", noteId));
                 }}
               >
                 {t("experimentNote")}

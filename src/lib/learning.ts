@@ -1,3 +1,4 @@
+import { workspaceItemHref } from "./workspace/href";
 import { lessons, problems } from "./content";
 import type { Lesson, ExplanationLevel } from "./content-types";
 import type { Progress } from "./progress-data";
@@ -54,7 +55,7 @@ export function revisionQueue(progress: Progress, today: string) {
         id: `saved:${p.id}`,
         title: p.title || "Без названия",
         kind: "saved" as const,
-        href: `/workspace/library/${encodeURIComponent(p.id)}`,
+        href: workspaceItemHref("library", p.id),
         problem: undefined,
         requested: p.reviewRequestedOn,
       })),

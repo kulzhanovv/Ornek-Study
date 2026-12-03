@@ -1,4 +1,5 @@
 "use client";
+import { workspaceItemHref } from "@/lib/workspace/href";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -36,7 +37,7 @@ export function WorkspaceHome() {
       kind === "note"
         ? ws.createNote(t("untitled"))
         : ws.createProblem(t("untitled"));
-    router.push(`/workspace/${kind === "note" ? "notebook" : "library"}/${id}`);
+    router.push(workspaceItemHref(kind === "note" ? "notebook" : "library", id));
   }
   const matching = ws.items.filter(
     (item) =>
@@ -125,7 +126,7 @@ export function WorkspaceHome() {
               disabled={progress.graphs.length >= 30}
               onClick={() => {
                 const id = ws.createExperiment(t("untitled"));
-                if (id) router.push(`/workspace/lab/${id}`);
+                if (id) router.push(workspaceItemHref("lab", id));
               }}
             >
               <FlaskConical size={17} />

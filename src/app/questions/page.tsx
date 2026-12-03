@@ -1,8 +1,17 @@
+"use client";
+
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { ExamDrillPage } from "@/components/exam-drill";
 import { isTrackId } from "@/lib/exams";
 
-export default async function Page({ searchParams }: PageProps<"/questions">) {
-  const { track } = await searchParams;
+export default function Page() {
+  return <Suspense><QueryPage /></Suspense>;
+}
+
+function QueryPage() {
+  const params = useSearchParams();
+  const track = params.get("track");
   const selectedTrack = isTrackId(track) ? track : undefined;
   return <ExamDrillPage key={selectedTrack ?? "default"} initialTrack={selectedTrack} />;
 }

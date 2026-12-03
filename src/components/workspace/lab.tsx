@@ -1,4 +1,5 @@
 "use client";
+import { workspaceItemHref } from "@/lib/workspace/href";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus, Search } from "lucide-react";
@@ -29,7 +30,7 @@ export function MathLab() {
     .map((g) => ({
       ...g,
       kind: "experiment" as const,
-      href: `/workspace/lab/${g.id}`,
+      href: workspaceItemHref("lab", g.id),
       meta: g.description || g.expressions.join(" · "),
     }));
   return (
@@ -45,7 +46,7 @@ export function MathLab() {
           disabled={ws.graphs.length >= 30}
           onClick={() => {
             const id = ws.createExperiment(t("untitled"));
-            if (id) router.push(`/workspace/lab/${id}`);
+            if (id) router.push(workspaceItemHref("lab", id));
           }}
         >
           <Plus size={17} />

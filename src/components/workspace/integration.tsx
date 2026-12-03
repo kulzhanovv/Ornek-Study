@@ -1,4 +1,5 @@
 "use client";
+import { workspaceItemHref } from "@/lib/workspace/href";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookmarkPlus, FilePlus2, FlaskConical, Sigma } from "lucide-react";
@@ -15,7 +16,7 @@ export function SavePracticeButton({ problemId }: { problemId: string }) {
     return (
       <Link
         className="text-link ws-integration"
-        href={`/workspace/library/${saved.id}`}
+        href={workspaceItemHref("library", saved.id)}
       >
         <BookmarkPlus size={16} />
         {t("ownSolution")}
@@ -26,7 +27,7 @@ export function SavePracticeButton({ problemId }: { problemId: string }) {
       className="text-button ws-integration"
       disabled={ws.data.problems.length >= 200}
       onClick={() =>
-        router.push(`/workspace/library/${ws.createProblem("", problemId)}`)
+        router.push(workspaceItemHref("library", ws.createProblem("", problemId)))
       }
     >
       <BookmarkPlus size={16} />
@@ -41,7 +42,7 @@ export function LessonWorkspaceAction({ lesson }: { lesson: Lesson }) {
   function create(formula: boolean) {
     const body = `# ${lesson.title}\n\n${formula ? `$$\n${lesson.formula}\n$$\n\n` : ""}[${t("openLesson")}](/learn/${lesson.id})\n\n`;
     router.push(
-      `/workspace/notebook/${ws.createNote(lesson.title, body, [lesson.id])}`,
+      workspaceItemHref("notebook", ws.createNote(lesson.title, body, [lesson.id])),
     );
   }
   return (

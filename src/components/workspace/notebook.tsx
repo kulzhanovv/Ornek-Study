@@ -1,4 +1,5 @@
 "use client";
+import { workspaceItemHref } from "@/lib/workspace/href";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -44,7 +45,7 @@ export function NotebookPage() {
     .map((n) => ({
       ...n,
       kind: "note" as const,
-      href: `/workspace/notebook/${n.id}`,
+      href: workspaceItemHref("notebook", n.id),
       meta: [n.category, ...n.tags].filter(Boolean).join(" · ") || t("note"),
     }));
   return (
@@ -59,7 +60,7 @@ export function NotebookPage() {
           className="button"
           disabled={ws.data.notes.length >= 100}
           onClick={() =>
-            router.push(`/workspace/notebook/${ws.createNote(t("untitled"))}`)
+            router.push(workspaceItemHref("notebook", ws.createNote(t("untitled"))))
           }
         >
           <Plus size={17} />
@@ -128,7 +129,7 @@ export function NoteEditor({ id }: { id: string }) {
       note.topicIds,
     );
     ws.saveNote(next, { category: note.category, tags: note.tags });
-    router.push(`/workspace/notebook/${next}`);
+    router.push(workspaceItemHref("notebook", next));
   }
   return (
     <article className="ws-document">
