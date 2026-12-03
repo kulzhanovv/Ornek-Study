@@ -1,0 +1,219 @@
+"use client";
+
+import Link from "next/link";
+import { useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Clock3 } from "lucide-react";
+import { isCorrectAnswer } from "@/lib/answers";
+import { examLessonPositionId, examTopicHref, type ExamLessonQuestion, type ExamStudyStep, type ExamTopic } from "@/lib/exam-lessons";
+import { examReaderSteps, examReadingPosition, type ExamReaderStep } from "@/lib/exam-reading";
+import { examReadingNotes } from "@/lib/exam-reader-content";
+import { examLessonProgress, examTrackTopics, localize, sampleResult, type Locale, type Localized } from "@/lib/exams";
+import type { ExamTextKey } from "@/lib/exam-text";
+import { useProgress } from "@/lib/progress";
+import { playSound } from "@/lib/sounds";
+import { useExamText } from "./exam-locale";
+import { ExplanationSelector, ExplanationSteps, Formula } from "./explanations";
+import { FocusToggle } from "./learning-feedback";
+import { LessonReadingLayout } from "./lesson-reading-layout";
+import { PracticeScratchpad } from "./practice-scratchpad";
+
+const stepTitles = {
+  idea: "examReadIdea",
+  basics: "examReadBasics",
+  theory: "examLessonTheory",
+  example: "examLessonExample",
+  deeper: "examReadDeeper",
+  mistake: "examReadMistake",
+  practice: "examLessonPractice",
+  check: "examLessonCheck",
+  summary: "examLessonSummary",
+} as const satisfies Record<ExamReaderStep, ExamTextKey>;
+
+function StepList({ steps, titles }: { steps: readonly ExamStudyStep[]; titles?: readonly Localized[] }) {
+  const { locale } = useExamText();
+  return <ExplanationSteps steps={steps.map(({ text, formula }, i) => ({
+    title: titles?.[i] && localize(titles[i], locale), text: localize(text, locale), formula,
+  }))} />;
+}
+
+function LessonQuestion({ question, questionLanguage, guided }: {
+  question: ExamLessonQuestion;
+  questionLanguage: Locale;
+  guided: boolean;
+}) {
+  const { progress, updateExam } = useProgress();
+  const { t, locale } = useExamText();
+  const [answer, setAnswer] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const feedback = useRef<HTMLDivElement>(null);
+  const saved = progress.examPreparation.answers[question.id];
+  const correct = saved !== undefined && sampleResult(question, saved);
+  const mistake = question.mistake;
+
+  function check(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saved !== undefined) return;
+    const submitted = answer.trim();
+    const result = sampleResult(question, submitted);
+    if (result === null) {
+      setInvalid(true);
+      return;
+    }
+    updateExam(exam => exam.answers[question.id] !== undefined
+      ? exam : { ...exam, answers: { ...exam.answers, [question.id]: submitted } });
+    playSound(result ? "correct" : "incorrect", progress.soundEnabled, progress.soundVolume);
+    requestAnimationFrame(() => feedback.current?.focus());
+  }
+
+  return (
+    <>
+      <p lang={questionLanguage} className="exam-lesson-question">{localize(question.prompt, questionLanguage)}</p>
+      {question.formula && <Formula value={question.formula} />}
+      {saved === undefined ? (
+        <>
+          <form className="exam-answer-form" noValidate onSubmit={check}>
+            <label className="exam-number-answer">{t("answer")}
+              <input value={answer} onChange={event => { setAnswer(event.target.value); setInvalid(false); }}
+                maxLength={128} autoComplete="off" aria-invalid={invalid || undefined}
+                aria-describedby="exam-lesson-number-help" />
+              <small id="exam-lesson-number-help">{t("numberHelp")}</small>
+            </label>
+            {invalid && <p className="exam-error" role="alert">{t("numberHelp")}</p>}
+            <button className="button" type="submit">{t("check")}</button>
+          </form>
+          {guided && question.hint && <details className="exam-disclosure exam-hint">
+            <summary>{t("hint")}</summary>
+            <p>{localize(question.hint, locale)}</p>
+          </details>}
+        </>
+      ) : (
+        <div ref={feedback} tabIndex={-1} className="exam-feedback" data-correct={Boolean(correct)}>
+          <p role="status"><strong>{t(correct ? "correct" : "incorrect")}</strong> · {t("answer")} <bdi>{saved}</bdi></p>
+          {!correct && <p>{mistake && isCorrectAnswer(saved, mistake.answer) ? localize(mistake.note, locale) : t("examLessonMistake")}</p>}
+          <h3>{t("worked")}</h3>
+          <StepList steps={question.steps} />
+        </div>
+      )}
+      <PracticeScratchpad questionId={"exam:" + question.id} />
+    </>
+  );
+}
+
+export function ExamLessonPage({ topic: lesson }: { topic: ExamTopic }) {
+  const { progress, setLessonPosition } = useProgress();
+  const { locale, t, trackName } = useExamText();
+  const { track } = lesson;
+  const status = examLessonProgress(progress.examPreparation, lesson);
+  const [celebration, setCelebration] = useState<"pending" | "playing" | "seen">(status.complete ? "seen" : "pending");
+  const entries = examTrackTopics(progress.examPreparation, track);
+  const indexInTrack = entries.findIndex(entry => entry.topic.id === lesson.id);
+  const nextLesson = entries.slice(indexInTrack + 1).find(entry => !entry.status.complete && !entry.skipped);
+  const notes = examReadingNotes[lesson.id];
+  const steps = examReaderSteps(progress.explanationLevel);
+  const positionId = examLessonPositionId(lesson);
+  const { step, question: index } = examReadingPosition(lesson, steps, status, progress.lessonPositions[positionId]);
+  const current = steps.indexOf(step);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const pool = step === "practice" || step === "check" ? lesson[step] : null;
+  const question = pool?.[index];
+  const examLanguage = progress.examPreparation.goals[track]?.language;
+  const questionLanguage = step === "check" && track === "sat-math" ? "en"
+    : track !== "sat-math" ? examLanguage ?? locale : locale;
+  const lessonHref = "/preparation/" + track;
+
+  function go(stage: ExamReaderStep, questionIndex?: number) {
+    if (stage === "summary" && status.complete && celebration === "pending") setCelebration("playing");
+    if (step === "summary" && stage !== step && celebration === "playing") setCelebration("seen");
+    const question = stage === "practice" ? lesson.practice[questionIndex ?? Math.max(0, status.firstPractice)]
+      : stage === "check" ? lesson.check[questionIndex ?? Math.max(0, status.firstCheck)] : undefined;
+    setLessonPosition(positionId, question ? stage + ":" + question.id : stage);
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "start" });
+    });
+  }
+
+  const following = steps[current + 1];
+  const hasNextQuestion = pool !== null && index + 1 < pool.length;
+  const nextLabel = hasNextQuestion ? "another"
+    : following === "example" ? "examLessonNextExample"
+    : following === "practice" ? "examLessonNextPractice"
+    : following === "check" ? "examLessonNextCheck" : following === "summary" ? "examLessonSummary" : "examReadNext";
+  const unavailable = (stage: ExamReaderStep) => (stage === "check" && status.firstPractice !== -1)
+    || (stage === "summary" && !status.complete);
+  const awaitingAnswer = question !== undefined && progress.examPreparation.answers[question.id] === undefined;
+  const canAdvance = !awaitingAnswer && (hasNextQuestion || (following !== undefined && !unavailable(following)));
+
+  function advance() {
+    if (hasNextQuestion) go(step, index + 1);
+    else if (following && !unavailable(following)) go(following);
+  }
+
+  return (
+    <article className="stack lesson-reader exam-page exam-reader" lang={locale}>
+      <div className="reader-top">
+        <Link className="text-link" href={lessonHref}><ArrowLeft size={16} aria-hidden="true" />{t("examQuickCancel")}</Link>
+        <FocusToggle />
+      </div>
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">{trackName(track)}</p>
+          <h1>{localize(lesson.title, locale)}</h1>
+          <p className="muted">{localize(lesson.goal, locale)}</p>
+        </div>
+        <span className="pill"><Clock3 size={15} aria-hidden="true" />{lesson.minutes} {t("minute")}</span>
+      </header>
+      <ExplanationSelector locale={locale} />
+      <LessonReadingLayout steps={steps.map(stage => ({ id: stage, title: t(stepTitles[stage]), disabled: unavailable(stage) }))}
+        index={current} onStep={i => go(steps[i])} outlineLabel={t("examLessonStages")}
+        progressText={t("examReadStep") + " " + (current + 1) + " / " + steps.length}
+        progressLabel={t("examLessonStages")} note={t("examReadSaved")} backLabel={t("examLessonBack")}
+        onBack={index > 0 ? () => go(step, index - 1) : undefined}
+        next={step === "summary"
+          ? <Link className="button" href={nextLesson ? examTopicHref(nextLesson.topic) : lessonHref}>
+            {t(nextLesson ? "examTopicNext" : "examQuickCancel")}<ArrowRight size={16} aria-hidden="true" />
+          </Link>
+          : <button className="button" type="button" disabled={!canAdvance}
+            onClick={advance}>{t(nextLabel)}<ArrowRight size={16} aria-hidden="true" /></button>}>
+      <section className="card reading-block" key={question?.id ?? step} data-stage={step} aria-labelledby="exam-lesson-stage">
+        <p className="eyebrow">{t("examReadStep")} {current + 1}</p>
+        <h2 id="exam-lesson-stage" ref={heading} tabIndex={-1} className="block-heading">
+          {t(stepTitles[step])}{pool && " · " + (index + 1) + "/" + pool.length}
+        </h2>
+        {step === "idea" && <>
+          <p className="reading-lead">{localize(notes.idea, locale)}</p>
+          <div className="learning-goals">
+            <h3>{t("examReadGoal")}</h3>
+            <ul><li><Check size={16} aria-hidden="true" /><span>{localize(lesson.goal, locale)}</span></li></ul>
+          </div>
+        </>}
+        {step === "basics" && <StepList steps={[notes.foundation]} />}
+        {step === "theory" && <StepList steps={lesson.theory} titles={notes.theoryTitles} />}
+        {step === "example" && <>
+          <p className="example-prompt">{localize(lesson.example.prompt, locale)}</p>
+          {lesson.example.formula && <Formula value={lesson.example.formula} />}
+          <StepList steps={lesson.example.steps} titles={notes.exampleTitles} />
+        </>}
+        {step === "deeper" && <StepList steps={[notes.deeper]} />}
+        {step === "mistake" && <StepList steps={[notes.mistake]} />}
+        {question && <>
+          <p className="reading-lead">{t(step === "practice" ? "examReadPracticeIntro" : "examLessonCheckHelp")}</p>
+          {step === "check" && track === "sat-math" && locale !== "en" && <small>{t("examLessonCheckType")}</small>}
+          <LessonQuestion question={question} guided={step === "practice"} questionLanguage={questionLanguage} />
+        </>}
+        {step === "summary" && <>
+          <p className="reading-lead"><strong>{t("examReadTakeaway")}</strong><br />{localize(notes.takeaway, locale)}</p>
+          <div className="lesson-finish" data-complete="true" data-celebrate={celebration === "playing" || undefined}>
+            <h3 className="lesson-finish-title">
+              <CheckCircle2 className="lesson-completion-mark" size={20} aria-hidden="true" />
+              {t("examLessonCheck")}: {status.correctChecks}/{lesson.check.length}
+            </h3>
+            <p>{t(status.correctChecks === lesson.check.length ? "examLessonStrong" : "examLessonWeak")}</p>
+            <button className="button secondary" type="button" onClick={() => go("check")}>{t("reviewSample")}</button>
+          </div>
+        </>}
+      </section>
+      </LessonReadingLayout>
+    </article>
+  );
+}

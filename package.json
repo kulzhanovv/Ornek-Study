@@ -1,0 +1,39 @@
+{
+  "name": "ornek-study",
+  "version": "0.4.1",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack --hostname 127.0.0.1",
+    "build": "next build --webpack",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint src",
+    "test": "node --test tests/core.test.cjs tests/learning-regressions.test.cjs",
+    "test:accounts": "node tests/accounts.mjs"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.2.8",
+    "better-auth": "^1.7.25",
+    "katex": "^0.16.22",
+    "lucide-react": "^0.468.0",
+    "mathjs": "^15.2.0",
+    "next": "16.4.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/katex": "^0.16.7",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.4.6",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "packageManager": "pnpm@11.25.0"
+}

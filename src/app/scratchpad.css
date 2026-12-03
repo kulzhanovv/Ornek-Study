@@ -1,0 +1,142 @@
+.scratchpad {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.scratchpad > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 8px 13px;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  list-style: none;
+}
+
+.scratchpad > summary::-webkit-details-marker { display: none; }
+
+.scratchpad > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-inline-start: auto;
+  margin-inline-end: 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.scratchpad[open] > summary {
+  border-block-end: 1px solid var(--line);
+}
+
+.scratchpad[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.scratchpad > summary:focus-visible {
+  outline-offset: -3px;
+}
+
+.scratchpad-editor {
+  display: grid;
+  gap: 10px;
+  padding: clamp(10px, 2vw, 18px);
+}
+
+.scratchpad-editor :is(.scratchpad-caption, .scratchpad-notice) {
+  color: var(--muted);
+  margin: 0;
+  font-size: .82rem;
+}
+
+.scratchpad-editor .scratchpad-notice { margin-block-start: 8px; }
+
+.scratchpad-modes,
+.scratchpad-tools,
+.scratchpad-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.scratchpad :is(.button, .icon-button) {
+  min-height: 44px;
+}
+
+.scratchpad-tools {
+  margin-block-end: 8px;
+}
+
+.scratchpad-tools .icon-button { min-width: 44px; }
+
+.scratchpad button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.scratchpad-confirm {
+  margin-block-end: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--answer-error-bg);
+}
+
+.scratchpad-confirm p {
+  color: var(--answer-error);
+  margin: 0;
+}
+
+.scratchpad-paper {
+  width: min(100%, 720px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.scratchpad-paper canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.scratchpad-paper[data-eraser] canvas { cursor: cell; }
+html[data-theme="dark"] .scratchpad-paper canvas { filter: invert(1); }
+
+.scratchpad textarea {
+  display: block;
+  width: 100%;
+  min-height: 135px;
+  resize: vertical;
+  padding: 10px 12px;
+  margin-block-start: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.scratchpad textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.exam-reader .scratchpad { margin-block-start: 16px; }

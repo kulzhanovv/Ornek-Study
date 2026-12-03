@@ -1,0 +1,474 @@
+require("./register.cjs");
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { emptyProgress, readProgress } = require("../src/lib/progress-data.ts");
+const { topicProgress, revisionQueue } = require("../src/lib/learning.ts");
+const { canAnswerIndependently, libraryStatus, problemMastery } = require("../src/lib/mastery.ts");
+const { answerGuidance } = require("../src/lib/problem-guidance.ts");
+const { mergeProgress, ProgressConflict } = require("../src/lib/progress-merge.ts");
+const { sampleCurve } = require("../src/lib/graph-math.ts");
+const { isCorrectAnswer, parseNumericAnswer } = require("../src/lib/answers.ts");
+const { emptyPreparation, examLessonProgress, examTrackTopics, examTracks, importGuestPreparation, readPreparation, sampleResult, samples, skipExamTopic, startedExamTracks, topicCheckResult, trackPractice, validGoal } = require("../src/lib/exams.ts");
+const { examLessonPositionId, examTopicHref, examTopics } = require("../src/lib/exam-lessons.ts");
+const { examReaderSteps, examReadingPosition } = require("../src/lib/exam-reading.ts");
+const { examReadingNotes } = require("../src/lib/exam-reader-content.ts");
+const { activityHref, preparationStep } = require("../src/lib/preparation-flow.ts");
+const { scratchpadKey, readScratchpadInk, maxInkPoints, paperWidth, paperHeight } = require("../src/lib/scratchpad.ts");
+const { drillQuestions, shuffleDrill } = require("../src/lib/exam-drill.ts");
+
+test("exam drill filters by track and topic without exposing lesson checks", () => {
+  const all = Object.keys(examTopics).flatMap(track => {
+    const topics = examTopics[track];
+    const mixed = drillQuestions(track);
+    const practiceIds = topics.flatMap(topic => topic.practice.map(question => question.id));
+    const sampleIds = samples.filter(sample => sample.track === track).map(sample => sample.id);
+    assert.deepEqual(mixed.map(item => item.question.id).sort(), [...practiceIds, ...sampleIds].sort());
+    for (const topic of topics) {
+      const filtered = drillQuestions(track, topic.id);
+      assert.ok(filtered.length > 0);
+      assert.ok(filtered.every(item => item.topicId === topic.id));
+    }
+    assert.deepEqual(drillQuestions(track, "missing-topic"), []);
+    return mixed;
+  });
+  assert.equal(new Set(all.map(item => item.question.id)).size, all.length);
+});
+
+test("each drill round uses every question once and avoids an immediate repeat", () => {
+  const pool = drillQuestions("sat-math");
+  const original = pool.slice();
+  const first = shuffleDrill(pool, undefined, () => 0);
+  const second = shuffleDrill(pool, first[0].question.id, () => 0);
+  assert.deepEqual(pool, original);
+  assert.deepEqual(new Set(first), new Set(pool));
+  assert.deepEqual(new Set(second), new Set(pool));
+  assert.notEqual(second[0], first[0]);
+  assert.deepEqual(shuffleDrill(pool.slice(0, 1), pool[0].question.id), pool.slice(0, 1));
+});
+
+test("scratchpads keep question and account boundaries and restore bounded ink", () => {
+  const ids = [
+    scratchpadKey(undefined, "school:quadratic"),
+    scratchpadKey(undefined, "exam:quadratic"),
+    scratchpadKey("guest", "school:quadratic"),
+    scratchpadKey("another", "school:quadratic"),
+    scratchpadKey("another:school", "quadratic"),
+  ];
+  assert.equal(new Set(ids).size, ids.length);
+  const strokes = [
+    { tool: "pen", points: [[0, 0], [paperWidth, paperHeight]] },
+    { tool: "eraser", points: [[1, 1]] },
+  ];
+  assert.deepEqual(readScratchpadInk(JSON.stringify(strokes)), strokes);
+  assert.deepEqual(readScratchpadInk(null), []);
+  assert.deepEqual(readScratchpadInk("{"), []);
+  assert.deepEqual(readScratchpadInk('[{"tool":"pen","points":[[-1,0]]}]'), []);
+  assert.deepEqual(readScratchpadInk('[{"tool":"pen","points":[[null,0]]}]'), []);
+  assert.deepEqual(readScratchpadInk(JSON.stringify([{ tool: "pen", points: Array(maxInkPoints + 1).fill([1, 1]) }])), []);
+});
+
+test("exam reading resumes per topic, including when no answer has been submitted yet", () => {
+  const progress = emptyProgress();
+  const topic = examTopics["sat-math"][1];
+  progress.lessonPositions[examLessonPositionId(topic)] = "example";
+  const restored = readProgress(JSON.stringify(progress));
+  const status = examLessonProgress(restored.examPreparation, topic);
+  const standard = examReaderSteps("standard");
+  assert.deepEqual(startedExamTracks(restored.examPreparation, restored.lessonPositions), ["sat-math"]);
+  assert.equal(activityHref(preparationStep(restored, "sat-math", "2026-12-02")), examTopicHref(topic));
+  assert.deepEqual(examReadingPosition(topic, standard, status, restored.lessonPositions[examLessonPositionId(topic)]),
+    { step: "example", question: 0 });
+  assert.deepEqual(examReadingPosition(topic, standard, status, "deeper"), { step: "example", question: 0 });
+  assert.deepEqual(examReadingPosition(topic, standard, status, "basics"), { step: "theory", question: 0 });
+  assert.deepEqual(examReadingPosition(topic, standard, status, "check:" + topic.check[0].id), { step: "idea", question: 0 });
+  assert.deepEqual(examReadingPosition(topic, standard, status, "practice:" + topic.practice[1].id),
+    { step: "practice", question: 1 });
+  assert.ok(examReaderSteps("foundations").includes("basics"));
+  assert.ok(examReaderSteps("advanced").includes("deeper"));
+});
+
+test("Today discovers independent exam tracks from their goals and answers in old and new saves", () => {
+  const progress = emptyProgress();
+  const date = "2026-11-30";
+  const sat = { target: 700, weeks: 12, weeklyMinutes: 120, start: date, language: "en" };
+  progress.examPreparation.goals["sat-math"] = sat;
+  progress.examPreparation.active = "sat-math";
+  progress.examPreparation.answers["unt-quadratic-1-v1"] = "9";
+  const restored = readProgress(JSON.stringify(progress));
+  assert.deepEqual(startedExamTracks(restored.examPreparation), ["sat-math", "unt-profile"]);
+  assert.equal(trackPractice(restored.examPreparation, "sat-math").checked.length, 0);
+  assert.equal(trackPractice(restored.examPreparation, "unt-profile").checked.length, 1);
+  assert.equal(activityHref(preparationStep(restored, "sat-math", date)), "/preparation/sat-math/study");
+  assert.equal(activityHref(preparationStep(restored, "unt-literacy", date)), "/preparation/unt-literacy/study");
+  restored.examPreparation.active = null;
+  restored.examPreparation.goals["unt-literacy"] = { ...sat, target: 9, language: "kk" };
+  assert.deepEqual(startedExamTracks(readProgress(JSON.stringify(restored)).examPreparation), ["sat-math", "unt-profile", "unt-literacy"]);
+});
+
+test("Today teaches the exam topic before recommending standalone tasks or school lessons", () => {
+  const p = emptyProgress();
+  const today = "2026-11-30";
+  assert.equal(activityHref(preparationStep(p, "unt-profile", today)), "/preparation/unt-profile/study");
+  for (const [index, topic] of examTopics["unt-profile"].entries()) {
+    for (const question of [...topic.practice, ...topic.check]) {
+      p.examPreparation.answers[question.id] = String(question.answer);
+    }
+    if (index === 0) assert.equal(activityHref(preparationStep(p, "unt-profile", today)), "/preparation/unt-profile/study/quadratic-inequalities");
+  }
+  assert.equal(activityHref(preparationStep(p, "unt-profile", today)), "/demo?track=unt-profile&question=unt-quadratic-1-v1");
+  p.examPreparation.answers["unt-quadratic-1-v1"] = "9";
+  assert.equal(activityHref(preparationStep(p, "unt-profile", today)), "/learn/quadratic");
+  p.lastLesson = "derivative";
+  assert.equal(activityHref(preparationStep(p, "unt-profile", today)), "/learn/derivative");
+  p.completedLessons.derivative = today;
+  assert.equal(activityHref(preparationStep(p, "unt-profile", today)), "/learn/quadratic");
+  p.examPreparation.answers["unt-percent-1-v1"] = "12 000";
+  assert.equal(activityHref(preparationStep(p, "unt-literacy", today)), "/preparation/unt-literacy/study");
+});
+
+test("linked study plans keep legacy tasks and ignore other exams when choosing the next activity", () => {
+  const p = emptyProgress();
+  const today = "2026-11-30";
+  const base = { title: "Math", date: today, minutes: 20, category: "Практика", done: false };
+  const activity = { kind: "sample", id: "sat-systems-1-v1" };
+  p.tasks = [{ ...base, id: "old" }, { ...base, id: "linked", activity }];
+  const restored = readProgress(JSON.stringify(p));
+  assert.deepEqual(restored.tasks, p.tasks);
+  assert.deepEqual(preparationStep(restored, "sat-math", today), activity);
+  assert.equal(activityHref(preparationStep(restored, "unt-profile", today)), "/preparation/unt-profile/study");
+  restored.tasks[1].done = true;
+  assert.equal(activityHref(preparationStep(restored, "sat-math", today)), "/preparation/sat-math/study");
+  assert.equal(activityHref({ kind: "lesson", id: "retired-topic" }), undefined);
+});
+
+test("exam sessions separate guided answers from independent results and survive reload and merge", () => {
+  const base = emptyProgress();
+  const local = structuredClone(base);
+  const remote = structuredClone(base);
+  const [sat] = examTopics["sat-math"];
+  const [literacy] = examTopics["unt-literacy"];
+  local.examPreparation.answers[sat.practice[0].id] = "24";
+  remote.examPreparation.answers[literacy.practice[0].id] = "13500";
+  const { examPreparation: exam } = mergeProgress(base, local, remote);
+  assert.deepEqual(startedExamTracks(exam), ["sat-math", "unt-literacy"]);
+  assert.deepEqual(examLessonProgress(exam, sat), {
+    firstPractice: 1, firstCheck: 0, answered: 1, total: 5, complete: false, correctChecks: 0, answeredChecks: 0,
+  });
+  for (const item of sat.practice.slice(1)) exam.answers[item.id] = String(item.answer);
+  exam.answers[sat.check[0].id] = "10/2";
+  exam.answers[sat.check[1].id] = "2";
+  const saved = readProgress(JSON.stringify({ ...base, examPreparation: exam })).examPreparation;
+  assert.equal(examLessonProgress(saved, sat).complete, true);
+  assert.equal(examLessonProgress(saved, sat).correctChecks, 1);
+  assert.equal(examLessonProgress(saved, sat).answeredChecks, 2);
+  assert.equal(trackPractice(saved, "sat-math").checked.length, 0);
+  assert.equal(examLessonProgress(saved, examTopics["unt-profile"][0]).answered, 0);
+  assert.equal(examLessonProgress(saved, literacy).answered, 1);
+});
+
+test("every lesson can be opened, while a skip requires correct answers and updates only its own track", () => {
+  const base = emptyProgress();
+  const exam = base.examPreparation;
+  const [linear, systems] = examTopics["sat-math"];
+  const [quadratic] = examTopics["unt-profile"];
+  assert.equal(examTrackTopics(exam, "sat-math")[1].topic, systems);
+  assert.equal(examTrackTopics(skipExamTopic(exam, systems, ["5", "4"]), "sat-math")[1].skipped, true);
+  assert.equal(topicCheckResult(linear, ["8", "3/0"]), null);
+  assert.equal(topicCheckResult(linear, ["8", "4"]), 1);
+  assert.equal(topicCheckResult(linear, ["8", "5"]), 2);
+  assert.equal(skipExamTopic(exam, linear, ["8", "4"]), exam);
+  assert.equal(examTrackTopics(exam, "sat-math")[0].skipped, false);
+  const confirmed = skipExamTopic(exam, linear, ["16/2", "5"]);
+  const restored = readProgress(JSON.stringify({ ...base, examPreparation: confirmed }));
+  const restoredTopics = examTrackTopics(restored.examPreparation, "sat-math");
+  assert.equal(restoredTopics[0].skipped, true);
+  assert.equal(restoredTopics[0].status.complete, false);
+  assert.equal(restoredTopics[0].status.answeredChecks, 0);
+  assert.equal(restoredTopics[1].skipped, false);
+  assert.equal(examTrackTopics(restored.examPreparation, "unt-profile")[0].skipped, false);
+  assert.equal(activityHref(preparationStep(restored, "sat-math", "2026-11-30")), "/preparation/sat-math/study/linear-systems");
+  assert.equal(activityHref({ kind: "exam-lesson", id: "sat-math" }), "/preparation/sat-math/study");
+  assert.deepEqual(importGuestPreparation(exam, restored.examPreparation), restored.examPreparation);
+  assert.throws(() => readPreparation({ ...confirmed, skippedTopics: { "linear-equations": ["8", "4"] } }));
+  const otherExam = { ...base, examPreparation: skipExamTopic(exam, quadratic, ["2", "4/3"]) };
+  const merged = mergeProgress(base, restored, otherExam);
+  assert.deepEqual(startedExamTracks(merged.examPreparation), ["sat-math", "unt-profile"]);
+});
+
+test("exam study content has distinct practice and check questions with valid formulas and answers", () => {
+  const katex = require("katex");
+  const expected = {
+    "linear-equations": [8, 4, 5, 5, 3], "quadratic-equations": [2, -5, 7/2, 11/3, -1/2],
+    percentages: [13500, 13000, 17600, 15000, 22500], "linear-systems": [6, 4, 5, 3],
+    "quadratic-inequalities": [2, 0, 6, 3], proportions: [2100, 60, 15, 120],
+    "linear-functions": [2, -3], "quadratic-vertex": [-2, 9], "arithmetic-mean": [12, 9],
+  };
+  const ids = new Set(samples.map(item => item.id));
+  for (const lesson of Object.values(examTopics).flat()) {
+    const notes = examReadingNotes[lesson.id];
+    assert.equal(notes.theoryTitles.length, lesson.theory.length, lesson.id);
+    assert.equal(notes.exampleTitles.length, lesson.example.steps.length, lesson.id);
+    for (const copy of [notes.idea, notes.takeaway, notes.foundation.text, notes.deeper.text, notes.mistake.text,
+      ...notes.theoryTitles, ...notes.exampleTitles]) {
+      assert.equal(copy.length, 3, lesson.id);
+      assert.ok(copy.every(Boolean), lesson.id);
+    }
+    const all = [...lesson.practice, ...lesson.check];
+    assert.deepEqual(all.map(({ answer }) => answer), expected[lesson.id]);
+    assert.ok(examTracks[lesson.track].domains.some(domain => domain.id === lesson.domain));
+    assert.equal(topicCheckResult(lesson, lesson.quickCheck.map(item => String(item.answer))), 2);
+    assert.ok(lesson.example.steps.length > 1);
+    assert.ok(lesson.practice.every(item => item.hint?.length === 3));
+    assert.ok(lesson.check.every(item => !item.hint));
+    for (const item of all) {
+      assert.ok(!ids.has(item.id));
+      ids.add(item.id);
+      assert.ok(item.prompt.every(Boolean));
+      assert.ok(item.steps.length >= 2);
+      assert.equal(sampleResult(item, String(item.answer)), true);
+    }
+    const formulas = [lesson.example.formula, ...lesson.quickCheck.map(x => x.formula), ...lesson.theory.map(x => x.formula), ...lesson.example.steps.map(x => x.formula),
+      notes.foundation.formula, notes.deeper.formula, notes.mistake.formula,
+      ...all.flatMap(item => [item.formula, ...item.steps.map(step => step.formula)])].filter(Boolean);
+    for (const formula of formulas) assert.doesNotThrow(() => katex.renderToString(formula, { throwOnError: true }));
+  }
+});
+
+test("exam goals have independent score ranges and validate track language", () => {
+  const examGoal = { target: 700, weeks: 12, weeklyMinutes: 120, start: "2026-11-29", language: "en" };
+  assert.equal(validGoal("sat-math", examGoal), true);
+  assert.equal(validGoal("sat-math", { ...examGoal, target: 705 }), false);
+  assert.equal(validGoal("sat-math", { ...examGoal, language: "ru" }), false);
+  assert.equal(validGoal("sat-math", { ...examGoal, weeks: 0 }), false);
+  assert.equal(validGoal("sat-math", { ...examGoal, start: "2026-02-29" }), false);
+  assert.equal(validGoal("unt-profile", { ...examGoal, target: 50, language: "kk" }), true);
+  assert.equal(validGoal("unt-literacy", { ...examGoal, target: 50, language: "kk" }), false);
+  assert.equal(validGoal("unt-literacy", { ...examGoal, target: null, language: "ru" }), true);
+});
+
+test("exam samples use existing school references and accept only supported answer formats", () => {
+  const { lessons } = require("../src/lib/content.ts");
+  for (const [trackId, track] of Object.entries(examTracks)) {
+    for (const domain of track.domains) {
+      if (domain.schoolLessonId) assert.ok(lessons.some(lesson => lesson.id === domain.schoolLessonId));
+    }
+    const questions = samples.filter(sample => sample.track === trackId);
+    assert.ok(questions.length >= 1);
+    for (const sample of questions) {
+      assert.ok(track.domains.some(domain => domain.skills.includes(sample.skill)));
+      assert.ok(track.languages.every(language => Boolean(sample.prompt[language])));
+      assert.ok(sample.worked.every(Boolean));
+      assert.ok(sampleResult(sample, sample.options?.find(option => Number(option.replaceAll(" ", "")) === sample.answer) ?? String(sample.answer)));
+      assert.equal(sampleResult(sample, ""), null);
+    }
+  }
+  const systems = samples.find(sample => sample.id === "sat-systems-1-v1");
+  assert.equal(sampleResult(systems, "6 / 2"), true);
+  assert.equal(sampleResult(systems, "30"), false);
+  assert.equal(sampleResult(systems, "3 0"), null);
+  assert.equal(sampleResult(systems, "3/0"), null);
+  const square = samples.find(sample => sample.id === "unt-quadratic-1-v1");
+  assert.equal(sampleResult(square, "7"), false);
+  assert.equal(sampleResult(square, "3²"), null);
+});
+
+test("guest import keeps account goals and answers, preserves legacy data and is idempotent", () => {
+  const original = emptyProgress();
+  delete original.examPreparation;
+  original.completedLessons.quadratic = "2026-11-23";
+  const account = readProgress(JSON.stringify(original));
+  assert.equal(account.completedLessons.quadratic, "2026-11-23");
+  assert.deepEqual(account.examPreparation, emptyPreparation());
+  const satGoal = { target: 700, weeks: 12, weeklyMinutes: 120, start: "2026-11-29", language: "en" };
+  const profileGoal = { ...satGoal, target: 40, language: "kk" };
+  account.examPreparation = {
+    version: 1, active: "sat-math", goals: { "sat-math": satGoal }, answers: { "sat-linear-1-v1": "7" },
+  };
+  const guest = {
+    version: 1, active: "unt-profile", goals: { "sat-math": { ...satGoal, target: 720 }, "unt-profile": profileGoal },
+    answers: { "sat-linear-1-v1": "6", "unt-quadratic-1-v1": "9" },
+  };
+  const merged = importGuestPreparation(account.examPreparation, guest);
+  assert.deepEqual(merged, {
+    version: 1, active: "sat-math", goals: { "sat-math": satGoal, "unt-profile": profileGoal },
+    answers: { "sat-linear-1-v1": "7", "unt-quadratic-1-v1": "9" },
+  });
+  assert.deepEqual(importGuestPreparation(merged, guest), merged);
+  assert.deepEqual(importGuestPreparation(emptyPreparation(), guest), guest);
+  assert.deepEqual(readProgress(JSON.stringify({ ...account, examPreparation: merged })).examPreparation, merged);
+});
+
+test("concurrent exam changes merge across different goals and report overlapping edits", () => {
+  const base = emptyProgress();
+  const local = copy(base);
+  const remote = copy(base);
+  const satGoal = { target: 700, weeks: 12, weeklyMinutes: 120, start: "2026-11-29", language: "en" };
+  local.examPreparation = { version: 1, active: "sat-math", goals: { "sat-math": satGoal }, answers: { "sat-linear-1-v1": "7" } };
+  remote.examPreparation.answers["unt-quadratic-1-v1"] = "9";
+  assert.deepEqual(mergeProgress(base, local, remote).examPreparation.answers, { "sat-linear-1-v1": "7", "unt-quadratic-1-v1": "9" });
+  remote.examPreparation.answers["sat-linear-1-v1"] = "6";
+  assert.throws(() => mergeProgress(base, local, remote), ProgressConflict);
+  assert.equal(mergeProgress(base, local, remote, "local").examPreparation.answers["sat-linear-1-v1"], "7");
+  assert.throws(() => readProgress(JSON.stringify({ ...base, examPreparation: { ...base.examPreparation, active: "sat-math" } })));
+});
+
+const copy = p => structuredClone(p);
+let serial = 0;
+function attempt(p, id, date, patch = {}) {
+  p.attempts.push({ id: String(++serial), problemId: id, date, correct: true, answer: "3", hintsUsed: 0, solutionViewed: false, independent: true, ...patch });
+}
+
+test("mastery requires independent answers on different days; a new error removes retention", () => {
+  const p = emptyProgress();
+  p.completedLessons.quadratic = "2026-11-20";
+  for (const id of ["quadratic-roots", "quadratic-double"]) {
+    attempt(p, id, "2026-11-20");
+    attempt(p, id, "2026-11-20");
+  }
+  assert.equal(topicProgress(p, "quadratic", "2026-11-20").state, "practiced");
+  assert.equal(topicProgress(p, "quadratic", "2026-11-20").mastered, false);
+  for (const id of ["quadratic-roots", "quadratic-double"]) attempt(p, id, "2026-11-21");
+  assert.equal(topicProgress(p, "quadratic", "2026-11-21").mastered, true);
+  attempt(p, "quadratic-double", "2026-11-21", { correct: false, independent: false });
+  assert.equal(topicProgress(p, "quadratic", "2026-11-21").mastered, false);
+  assert.equal(topicProgress(p, "quadratic", "2026-11-21").count, 1);
+  attempt(p, "quadratic-double", "2026-11-22");
+  assert.equal(problemMastery(p, "quadratic-double", "2026-11-22").retained, false);
+  attempt(p, "quadratic-double", "2026-11-23");
+  assert.equal(problemMastery(p, "quadratic-double", "2026-11-23").retained, true);
+});
+
+test("assistance survives reload/navigation; later answers on the same day are training", () => {
+  const p = emptyProgress();
+  assert.equal(canAnswerIndependently(p, "quadratic-roots", "2026-11-20", 0, false), true);
+  p.practiceSupport["quadratic-roots"] = { date: "2026-11-20", hintsUsed: 1, solutionViewed: false };
+  const restored = readProgress(JSON.stringify(p));
+  assert.equal(canAnswerIndependently(restored, "quadratic-roots", "2026-11-20", 0, false), false);
+  assert.equal(canAnswerIndependently(restored, "quadratic-roots", "2026-11-21", 0, false), true);
+  attempt(restored, "quadratic-roots", "2026-11-21", { correct: false });
+  assert.equal(canAnswerIndependently(restored, "quadratic-roots", "2026-11-21", 0, false), false);
+  assert.equal(canAnswerIndependently(p, "quadratic-double", "2026-11-20", 0, true), false);
+});
+
+test("reading theory is not mastery, and stale or incorrect results require review", () => {
+  const p = emptyProgress();
+  p.completedLessons.quadratic = "2026-11-20";
+  for (const day of ["2026-11-20", "2026-11-21"]) {
+    attempt(p, "quadratic-roots", day);
+  }
+  assert.equal(topicProgress(p, "quadratic", "2026-11-21").mastered, false);
+  for (const day of ["2026-11-20", "2026-11-21"]) {
+    attempt(p, "quadratic-double", day);
+  }
+  assert.equal(topicProgress(p, "quadratic", "2026-11-21").mastered, true);
+  assert.equal(topicProgress(p, "quadratic", "2026-12-21").state, "review");
+  attempt(p, "quadratic-double", "2026-11-22", { correct: false, context: "independent" });
+  assert.equal(topicProgress(p, "quadratic", "2026-11-22").state, "review");
+  assert.equal(readProgress(JSON.stringify(p)).attempts.at(-1).context, "independent");
+});
+
+test("graph sampling does not draw the audited high-frequency sine as a flat line", () => {
+  const sampled = sampleCurve(px => 250 - 50 * Math.sin(50 * Math.PI * (-8 + px / 50)), 800, 500);
+  assert.equal(sampled.unresolved, true);
+  assert.ok(!sampled.path || ![...sampled.path.matchAll(/,([\d.-]+)/g)].every(match => Number(match[1]) === 250));
+  const zoomed = sampleCurve(px => 250 - 50 * Math.sin(2 * Math.PI * px / 80), 800, 500);
+  assert.equal(zoomed.unresolved, false);
+  assert.match(zoomed.path, /,200\.00/);
+});
+
+test("graph sampling preserves continuous lines and breaks across a reciprocal pole", () => {
+  const line = sampleCurve(x => x / 2, 800, 500);
+  assert.equal(line.unresolved, false);
+  assert.equal((line.path.match(/M/g) ?? []).length, 1);
+  const pole = 400.3;
+  const curve = sampleCurve(x => 250 - 600 / (x - pole), 800, 500);
+  const subpaths = curve.path.split("M").filter(Boolean);
+  assert.ok(subpaths.length >= 2);
+  for (const path of subpaths) {
+    const points = [...("M" + path).matchAll(/[ML]([\d.]+),/g)].map(m => Number(m[1]));
+    assert.ok(points.every(x => x < pole) || points.every(x => x > pole));
+  }
+});
+
+test("numeric answers accept equivalent fractions and reject ambiguous inputs", () => {
+  for (const answer of ["−0,5", " -2 / 4 ", "-5e-1"]) assert.ok(isCorrectAnswer(answer, -0.5));
+  for (const answer of ["1/0", "1/2/3", "4-2", "NaN", "0x10", "1,2.3"]) assert.equal(parseNumericAnswer(answer), null);
+});
+
+test("legacy and assisted attempts stay visible but never certify mastery or long revision intervals", () => {
+  const p = emptyProgress();
+  delete p.practiceSupport; delete p.solutionMode;
+  p.attempts = [{ id: "old", problemId: "quadratic-roots", date: "2026-11-20", correct: true }];
+  const restored = readProgress(JSON.stringify(p));
+  assert.deepEqual(restored.attempts, p.attempts);
+  assert.equal(restored.solutionMode, "after-attempt");
+  assert.deepEqual(restored.practiceSupport, {});
+  assert.equal(problemMastery(restored, "quadratic-roots", "2026-11-20").independent, false);
+  attempt(restored, "quadratic-roots", "2026-11-21", { solutionViewed: true });
+  assert.equal(problemMastery(restored, "quadratic-roots", "2026-11-21").independent, false);
+  assert.equal(revisionQueue(restored, "2026-11-21")[0].due, "2026-11-22");
+  restored.attempts[1].durationMs = -1;
+  assert.throws(() => readProgress(JSON.stringify(restored)));
+});
+
+test("feedback distinguishes an actual smaller root from unrelated wrong input", () => {
+  const smaller = answerGuidance("quadratic-roots", "2");
+  const unknown = answerGuidance("quadratic-roots", "99");
+  assert.equal(smaller.recognized, true);
+  assert.equal(unknown.recognized, false);
+  assert.notEqual(smaller.text, unknown.text);
+  assert.equal(answerGuidance("quadratic-double", "1/2").recognized, true);
+  assert.equal(answerGuidance("derivative-minimum", "4").recognized, true);
+  assert.equal(answerGuidance("probability-balls", "0,16").recognized, true);
+});
+
+test("course Library statuses follow the latest Practice attempt even for old saves", () => {
+  const p = emptyProgress();
+  const saved = { sourceProblemId: "quadratic-roots", status: "not-started", reviewRequestedOn: null };
+  attempt(p, "quadratic-roots", "2026-11-20");
+  assert.equal(libraryStatus(p, saved, "2026-11-20"), "solved");
+  attempt(p, "quadratic-roots", "2026-11-20", { correct: false });
+  assert.equal(libraryStatus(p, saved, "2026-11-20"), "review");
+  assert.equal(libraryStatus(p, { ...saved, sourceProblemId: null, status: "in-progress" }, "2026-11-20"), "in-progress");
+});
+
+test("concurrent hints and solution exposures merge conservatively", () => {
+  const b = emptyProgress(), l = copy(b), r = copy(b);
+  l.practiceSupport["quadratic-roots"] = { date: "2026-11-20", hintsUsed: 1, solutionViewed: false };
+  r.practiceSupport["quadratic-roots"] = { date: "2026-11-20", hintsUsed: 0, solutionViewed: true };
+  const merged = mergeProgress(b, l, r);
+  assert.deepEqual(merged.practiceSupport["quadratic-roots"], { date: "2026-11-20", hintsUsed: 1, solutionViewed: true });
+  assert.equal(canAnswerIndependently(merged, "quadratic-roots", "2026-11-20", 0, false), false);
+});
+
+test("three-way sync preserves edits to separate fields, new attempts and deletions", () => {
+  const b = emptyProgress();
+  b.tasks = [{ id: "t", title: "Before", date: "2026-11-20", minutes: 30, category: "Теория", done: false }];
+  const l = copy(b), r = copy(b);
+  l.tasks[0].title = "Local title"; r.tasks[0].minutes = 45;
+  l.theme = "dark"; r.workspaceLocale = "en";
+  attempt(l, "quadratic-roots", "2026-11-20");
+  attempt(r, "quadratic-double", "2026-11-20");
+  const merged = mergeProgress(b, l, r);
+  assert.equal(merged.tasks[0].title, "Local title");
+  assert.equal(merged.tasks[0].minutes, 45);
+  assert.equal(merged.theme, "dark"); assert.equal(merged.workspaceLocale, "en");
+  assert.equal(merged.attempts.length, 2);
+  const deleted = copy(b); deleted.tasks = [];
+  assert.equal(mergeProgress(b, deleted, b).tasks.length, 0);
+  assert.throws(() => mergeProgress(b, deleted, r), ProgressConflict);
+});
+
+test("overlapping edits require a choice; resolving keeps all nonconflicting changes", () => {
+  const b = emptyProgress();
+  b.workspace.notes = [{ id: "n", title: "Note", body: "Before", category: "", tags: [], topicIds: [], favorite: false, createdAt: "2026-11-20T10:00:00Z", updatedAt: "2026-11-20T10:00:00Z" }];
+  const l = copy(b), r = copy(b);
+  l.workspace.notes[0].body = "Local text"; r.workspace.notes[0].body = "Remote text";
+  l.theme = "dark"; r.workspaceLocale = "en";
+  assert.throws(() => mergeProgress(b, l, r), ProgressConflict);
+  assert.equal(mergeProgress(b, l, r, "local").workspace.notes[0].body, "Local text");
+  const resolved = mergeProgress(b, l, r, "remote");
+  assert.equal(resolved.workspace.notes[0].body, "Remote text");
+  assert.equal(resolved.theme, "dark"); assert.equal(resolved.workspaceLocale, "en");
+  assert.equal(l.workspace.notes[0].body, "Local text");
+});

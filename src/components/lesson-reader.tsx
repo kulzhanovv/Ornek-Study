@@ -1,0 +1,215 @@
+"use client";
+import Link from "next/link";
+import { LessonWorkspaceAction } from "./workspace/integration";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock3,
+} from "lucide-react";
+import { lessons } from "@/lib/content";
+import { lessonBlocks } from "@/lib/learning";
+import { useProgress } from "@/lib/progress";
+import { playSound } from "@/lib/sounds";
+import { ConceptLab } from "./concept-lab";
+import {
+  ExplanationBody,
+  ExplanationSelector,
+  ExplanationSteps,
+  Formula,
+} from "./explanations";
+import { FocusToggle } from "./learning-feedback";
+import { LessonReadingLayout } from "./lesson-reading-layout";
+
+export function LessonDetail({ id }: { id: string }) {
+  const { progress, completeLesson, setLastLesson, setLessonPosition } =
+    useProgress();
+  const lesson = lessons.find((l) => l.id === id);
+  const [celebrate, setCelebrate] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (lesson) setLastLesson(id);
+  }, [id, lesson, setLastLesson]);
+  if (!lesson)
+    return (
+      <div className="empty-state">
+        <h1>Урок не найден</h1>
+        <Link className="button secondary" href="/learn">
+          Все уроки
+        </Link>
+      </div>
+    );
+  const blocks = lessonBlocks(lesson, progress.explanationLevel);
+  const index = Math.max(
+    0,
+    blocks.findIndex((b) => b.id === progress.lessonPositions[id]),
+  );
+  const block = blocks[index];
+  const complete = !!progress.completedLessons[id];
+  const example =
+    block.kind === "example" ? lesson.examples[block.index!] : null;
+  function go(next: number) {
+    if (block.kind === "recap") setCelebrate(false);
+    setLessonPosition(id, blocks[next].id);
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "start" });
+    });
+  }
+  function finish() {
+    completeLesson(id);
+    setCelebrate(true);
+    playSound("correct", progress.soundEnabled, progress.soundVolume);
+  }
+  return (
+    <article className="stack lesson-reader">
+      <div className="reader-top">
+        <Link className="text-link" href="/learn">
+          <ArrowLeft size={16} />
+          Все уроки
+        </Link>
+        <FocusToggle />
+      </div>
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">
+            {lesson.track} · {lesson.topic}
+          </p>
+          <h1>{lesson.title}</h1>
+          <p className="muted">{lesson.description}</p>
+        </div>
+        <span className="pill">
+          <Clock3 size={15} />~{lesson.minutes} мин
+        </span>
+      </header>
+      <LessonWorkspaceAction lesson={lesson} />
+      <ExplanationSelector />
+      <LessonReadingLayout steps={blocks} index={index} onStep={go}
+        outlineLabel="Шаги урока" progressLabel="Текущий шаг урока"
+        progressText={`Шаг ${index + 1} из ${blocks.length}`}
+        note={complete ? "Урок отмечен изученным" : "Место сохраняется автоматически"}
+        outlineLink={
+          <Link className="text-link" href={`/practice?lesson=${id}`}>
+            Открыть практику <ArrowRight size={15} />
+          </Link>
+        }
+        next={index < blocks.length - 1 ? (
+          <button className="button" type="button" onClick={() => go(index + 1)}>
+            Следующий шаг <ArrowRight size={16} />
+          </button>
+        ) : (
+          <Link href={`/practice?lesson=${id}`} className="button">
+            К задачам <ArrowRight size={16} />
+          </Link>
+        )}>
+          <section key={block.id} className="card reading-block" data-stage={block.kind}>
+            <p className="eyebrow">ШАГ {index + 1}</p>
+            <h2 tabIndex={-1} ref={heading} className="block-heading">
+              {block.title}
+            </h2>
+            {block.kind === "intro" && (
+              <>
+                <p className="reading-lead">
+                  Начнём с наглядной идеи, а затем разберём, почему она
+                  работает.
+                </p>
+                <div className="learning-goals">
+                  <h3>После урока ты сможешь</h3>
+                  <ul>
+                    {lesson.goals.map((goal) => (
+                      <li key={goal}>
+                        <Check size={16} />
+                        <span>{goal}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <ConceptLab key={id} id={id} />
+              </>
+            )}
+            {block.kind === "foundations" && (
+              <ExplanationSteps steps={lesson.theory.foundations} />
+            )}
+            {block.kind === "theory" && (
+              <ExplanationSteps
+                steps={lesson.theory.steps.slice(
+                  block.index! * 2,
+                  block.index! * 2 + 2,
+                )}
+              />
+            )}
+            {block.kind === "advanced" && (
+              <ExplanationSteps steps={lesson.theory.advanced} />
+            )}
+            {example && (
+              <>
+                <p className="example-prompt">{example.prompt}</p>
+                <Formula value={example.formula} />
+                <ExplanationBody explanation={example.explanation} />
+              </>
+            )}
+            {block.kind === "mistakes" && (
+              <div className="common-mistakes">
+                {lesson.commonMistakes.map((m) => (
+                  <div key={m.title}>
+                    <h3>{m.title}</h3>
+                    <p>{m.text}</p>
+                    {m.formula && <Formula value={m.formula} />}
+                  </div>
+                ))}
+              </div>
+            )}
+            {block.kind === "recap" && (
+              <>
+                <ul className="recap-list">
+                  {lesson.recap.map((item) => (
+                    <li key={item}>
+                      <CheckCircle2 size={18} />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div
+                  className="lesson-finish"
+                  data-complete={complete || undefined}
+                  data-celebrate={celebrate || undefined}
+                >
+                  <h3 className="lesson-finish-title">
+                    {complete && <CheckCircle2 className="lesson-completion-mark" size={20} aria-hidden="true" />}
+                    {complete
+                      ? "Ещё одна идея стала понятнее."
+                      : "Готов перейти от понимания к решению?"}
+                  </h3>
+                  <p className="muted">
+                    Отметь урок, когда сможешь объяснить главную идею своими
+                    словами. Затем реши {lesson.problemIds.length} задачи по
+                    теме.
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      className="button secondary"
+                      disabled={complete}
+                      onClick={finish}
+                    >
+                      <Check size={17} />
+                      {complete ? "Урок изучен" : "Отметить изученным"}
+                    </button>
+                    <Link className="button" href={`/practice?lesson=${id}`}>
+                      Закрепить практикой <ArrowRight size={17} />
+                    </Link>
+                  </div>
+                  <p role="status" className="completion-note">
+                    {complete
+                      ? "Готово. Прогресс обновлён в дереве знаний."
+                      : "Можно вернуться к любому шагу — время не ограничено."}
+                  </p>
+                </div>
+              </>
+            )}
+          </section>
+      </LessonReadingLayout>
+    </article>
+  );
+}

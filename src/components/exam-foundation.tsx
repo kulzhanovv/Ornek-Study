@@ -1,0 +1,486 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { ArrowRight, BookOpen, CalendarDays, Check, ClipboardList, ExternalLink, RotateCcw, Route } from "lucide-react";
+import { useAccount } from "./account-boundary";
+import { Formula } from "./explanations";
+import { ExamQuestionForm } from "./exam-question-form";
+import { PracticeScratchpad } from "./practice-scratchpad";
+import { ExamLessonCards, examTopicCta } from "./exam-topic-map";
+import { languageNames, useExamText } from "./exam-locale";
+import { addDays, parseDate, todayKey } from "@/lib/dates";
+import {
+  examTrackTopics, examTracks, localize, sampleResult, samples, startedExamTracks, trackIds, trackPractice, validGoal,
+  type ExamGoal, type Locale, type TrackId,
+} from "@/lib/exams";
+import { examTopicHref, topicForActivity } from "@/lib/exam-lessons";
+import { revisionQueue } from "@/lib/learning";
+import { activityHref, activityTitle, preparationStep } from "@/lib/preparation-flow";
+import type { Progress } from "@/lib/progress-data";
+import { lessons } from "@/lib/content";
+import { useProgress } from "@/lib/progress";
+import { playSound } from "@/lib/sounds";
+
+function Action({ href, children, primary = false, label }: { href: string; children: ReactNode; primary?: boolean; label?: string }) {
+  return <Link className={primary ? "button" : "button secondary"} href={href} aria-label={label}>{children}<ArrowRight size={16} aria-hidden="true" /></Link>;
+}
+
+function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
+  return <header className="exam-heading"><h1>{title}</h1>{children && <p>{children}</p>}</header>;
+}
+
+function GoalSummary({ goal, track }: { goal: ExamGoal; track: TrackId }) {
+  const { t, locale } = useExamText();
+  const end = addDays(goal.start, goal.weeks * 7);
+  const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(parseDate(end));
+  return (
+    <dl className="exam-facts">
+      <div><dt>{t("target")}</dt><dd>{goal.target === null ? t("noTarget") : goal.target + " / " + examTracks[track].target.max}</dd></div>
+      <div><dt>{t("time")}</dt><dd>{goal.weeklyMinutes}</dd></div>
+      <div><dt>{t("until")}</dt><dd>{date} · {goal.weeks} {t("week")}</dd></div>
+    </dl>
+  );
+}
+
+function TrackChoices({ track, onChange }: { track: TrackId; onChange: (value: TrackId) => void }) {
+  const { t, trackName } = useExamText();
+  return (
+    <fieldset className="track-choices">
+      <legend>{t("choose")}</legend>
+      <div className="track-options">
+        {trackIds.map(id => (
+          <label className="track-option" key={id}>
+            <input type="radio" name="exam-track" value={id} checked={track === id} onChange={() => onChange(id)} />
+            <span>{trackName(id)}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function EntryPage() {
+  const { progress } = useProgress();
+  const user = useAccount();
+  return startedExamTracks(progress.examPreparation, progress.lessonPositions).length > 0 || progress.lastLesson || user
+    ? <TodayPage /> : <WelcomePage />;
+}
+
+function WelcomePage() {
+  const { t, trackName } = useExamText();
+  return (
+    <div className="exam-page exam-welcome">
+      <section className="exam-hero">
+        <div>
+          <PageTitle title={t("hero")}>{t("heroBody")}</PageTitle>
+          <div className="exam-actions"><Action href="/learn" primary>{t("learnMath")}</Action></div>
+          <p className="exam-muted">{t("guest")}</p>
+        </div>
+        <section className="exam-track-list" aria-label={t("choose")}>
+          <h2>{t("prep")}</h2>
+          {trackIds.map(id => <Link className="exam-welcome-track" key={id} href={examHref(id)}>
+            <span>{trackName(id)}</span><ArrowRight size={18} aria-hidden="true" />
+          </Link>)}
+          <p className="exam-muted">{t("limited")}</p>
+        </section>
+      </section>
+    </div>
+  );
+}
+
+export function SetupPage({ requested }: { requested?: TrackId }) {
+  const { progress } = useProgress();
+  const { t, trackName } = useExamText();
+  const [track, setTrack] = useState<TrackId>(requested ?? "sat-math");
+  return (
+    <div className="exam-page">
+      <PageTitle title={t("goalTitle")}>{requested ? trackName(requested) : t("chooseGoal")}</PageTitle>
+      {!requested && <TrackChoices track={track} onChange={setTrack} />}
+      <GoalForm key={track} track={track} existing={progress.examPreparation.goals[track]} />
+    </div>
+  );
+}
+
+function GoalForm({ track, existing }: { track: TrackId; existing?: ExamGoal }) {
+  const { t } = useExamText();
+  const { updateExam } = useProgress();
+  const router = useRouter();
+  const { target: range, languages } = examTracks[track];
+  const [error, setError] = useState(false);
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const target = String(data.get("target") ?? "").trim();
+    const goal = {
+      target: target === "" ? null : Number(target),
+      weeks: Number(data.get("weeks")),
+      weeklyMinutes: Number(data.get("minutes")),
+      language: data.get("language") ?? languages[0],
+      start: existing?.start ?? todayKey(),
+    };
+    const targetInput = event.currentTarget.elements.namedItem("target");
+    if ((targetInput instanceof HTMLInputElement && targetInput.validity.badInput) || !validGoal(track, goal)) {
+      setError(true);
+      return;
+    }
+    updateExam(preparation => ({ ...preparation, goals: { ...preparation.goals, [track]: goal } }));
+    router.push(examHref(track));
+  }
+  return (
+    <form className="exam-panel exam-form" noValidate onSubmit={save}>
+      <div className="exam-fields">
+        <label>{t("target")} <small>({t("optional")})</small><input name="target" type="number" min={range.min} max={range.max} step={range.step} placeholder={range.min + "–" + range.max} defaultValue={existing?.target ?? ""} /></label>
+        <label>{t("horizon")}<input name="weeks" type="number" min={1} max={52} defaultValue={existing?.weeks ?? 12} required /></label>
+        <label>{t("time")}<input name="minutes" type="number" min={15} max={1260} defaultValue={existing?.weeklyMinutes ?? 120} required /></label>
+        <label>{t("itemLanguage")}
+          {languages.length === 1
+            ? <span className="exam-input-value" lang={languages[0]}>{languageNames[languages[0]]}</span>
+            : <select name="language" defaultValue={existing?.language ?? languages[0]}>{languages.map(id => <option key={id} lang={id} value={id}>{languageNames[id]}</option>)}</select>}
+        </label>
+      </div>
+      {error && <p className="exam-error" role="alert">{t("invalidGoal")}</p>}
+      <button className="button" type="submit">{t("save")}<ArrowRight size={16} aria-hidden="true" /></button>
+    </form>
+  );
+}
+
+function examHref(track: TrackId) {
+  return "/preparation/" + track;
+}
+
+function sampleHref(track: TrackId) {
+  return "/demo?track=" + track;
+}
+
+function ExamTrackCards({ practice = false }: { practice?: boolean }) {
+  const { progress } = useProgress();
+  const { t, trackName } = useExamText();
+  const exam = progress.examPreparation;
+  return (
+    <div className="exam-cards">
+      {trackIds.map(track => {
+        const goal = exam.goals[track];
+        const topics = examTrackTopics(exam, track);
+        const completed = topics.filter(entry => entry.status.complete || entry.skipped).length;
+        const { checked, questions } = trackPractice(exam, track);
+        return (
+          <Link key={track} className="exam-panel exam-track-choice" href={practice ? sampleHref(track) : examHref(track)} aria-labelledby={"track-" + track}>
+            <h2 id={"track-" + track}>{trackName(track)}</h2>
+            <p>{practice ? t("checkedCount") + " " + checked.length + "/" + questions.length
+              : t("examTopicCount") + " " + completed + "/" + topics.length}</p>
+            {!practice && goal?.target != null && <p>{t("target")} {goal.target}/{examTracks[track].target.max}</p>}
+            <span className="exam-track-card-link">{t(practice ? "examSampleExtra" : "lessonsTab")} <ArrowRight size={16} aria-hidden="true" /></span>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function todayExamStep(progress: Progress, track: TrackId, today: string, locale: Locale) {
+  const next = preparationStep(progress, track, today);
+  if (!next) return undefined;
+  const href = activityHref(next);
+  const title = activityTitle(next, locale);
+  if (!href || !title) return undefined;
+  const scheduled = progress.tasks.filter(task => !task.done && task.date >= today
+    && task.activity?.kind === next.kind && activityHref(task.activity) === href);
+  const examTopic = next.kind === "exam-lesson" ? topicForActivity(next.id) : undefined;
+  const examEntry = examTopic && examTrackTopics(progress.examPreparation, track).find(entry => entry.topic.id === examTopic.id);
+  const cta = examEntry ? examTopicCta(examEntry, progress.lessonPositions) : next.kind === "lesson"
+    ? progress.lessonPositions[next.id] ? "resumeLesson" : "openLesson"
+    : progress.examPreparation.answers[next.id] === undefined ? "openQuestion" : "revisitQuestion";
+  return {
+    track, href, title, cta, scheduled: scheduled.length > 0,
+    scheduledToday: scheduled.some(task => task.date === today), school: next.kind === "lesson",
+    planLink: "/planner?" + new URLSearchParams({ new: "1", kind: next.kind, activity: next.id }),
+  } as const;
+}
+
+export function TodayPage() {
+  const { progress, toggleTask } = useProgress();
+  const { t, locale, trackName } = useExamText();
+  const tracks = startedExamTracks(progress.examPreparation, progress.lessonPositions);
+  const today = todayKey();
+  const tasks = progress.tasks.filter(task => task.date === today);
+  const due = revisionQueue(progress, today).filter(item => item.ready);
+  const mathResume = lessons.find(lesson => lesson.id === progress.lastLesson && !progress.completedLessons[lesson.id]);
+  const examSteps = tracks.flatMap(track => todayExamStep(progress, track, today, locale) ?? []);
+  const featured = examSteps.find(step => step.scheduledToday)
+    ?? examSteps.find(step => step.cta === "examLessonResume")
+    ?? (mathResume ? undefined : examSteps[0]);
+  const secondary = examSteps.filter(step => step !== featured);
+  const mathHref = mathResume ? "/learn/" + mathResume.id : "/learn";
+  const date = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }).format(parseDate(today));
+
+  return (
+    <div className="exam-page today-page">
+      <header className="exam-heading today-heading">
+        <h1>{t("today")}</h1>
+        <time dateTime={today}>{date}</time>
+      </header>
+      <div className="today-layout">
+        <div className="today-study">
+          <section className="today-feature">
+            <p className="today-feature-label">{t("next")}{featured && <> <span aria-hidden="true">/</span> <Link href={examHref(featured.track)}>{trackName(featured.track)}</Link></>}</p>
+            <h2 lang={featured?.school || (!featured && mathResume) ? "ru" : undefined}>
+              {featured?.title ?? mathResume?.title ?? t("learnMath")}
+            </h2>
+            {!featured && !mathResume && <p className="exam-muted">{t("mathIntro")}</p>}
+            {featured?.school && locale !== "ru" && <p className="exam-muted">{t("schoolLanguage")}</p>}
+            <div className="exam-actions">
+              <Action href={featured?.href ?? mathHref} primary>
+                {t(featured?.cta ?? (mathResume ? "resumeLesson" : "browseLessons"))}
+              </Action>
+              {featured && !featured.scheduled && <Link className="text-link today-text-action" href={featured.planLink}>{t("planActivity")}</Link>}
+            </div>
+          </section>
+          <section className="today-study-links">
+            <h2>{t("todayStudy")}</h2>
+            {secondary.map(step => <div className="today-row" key={step.track} data-tone="exam">
+              <Route size={18} aria-hidden="true" />
+              <div>
+                <Link className="today-row-title" href={examHref(step.track)}>{trackName(step.track)}</Link>
+                <p lang={step.school ? "ru" : undefined}>{step.title}</p>
+                {step.school && locale !== "ru" && <p>{t("schoolLanguage")}</p>}
+              </div>
+              <div className="today-row-actions">
+                <Link className="text-link" href={step.href} aria-label={t(step.cta) + " · " + trackName(step.track)}>{t(step.cta)}<ArrowRight size={15} aria-hidden="true" /></Link>
+                {!step.scheduled && <Link className="icon-button" href={step.planLink} title={t("planActivity")} aria-label={t("planActivity") + " · " + trackName(step.track)}><CalendarDays size={16} aria-hidden="true" /></Link>}
+              </div>
+            </div>)}
+            {featured && <Link className="today-row today-row-link" href={mathHref} data-tone="math">
+              <BookOpen size={18} aria-hidden="true" />
+              <div><strong>{t("learnMath")}</strong>{mathResume && <p lang="ru">{mathResume.title}</p>}</div>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>}
+            <Link className="today-row today-row-link" href="/preparation" data-tone="exam">
+              <Route size={18} aria-hidden="true" />
+              <strong>{t(tracks.length ? "allExamTracks" : "todayChooseExam")}</strong>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+            <Link className="today-row today-row-link" href="/questions" data-tone="practice">
+              <ClipboardList size={18} aria-hidden="true" />
+              <div><strong>{t("drillQuestions")}</strong><p>{t("todayPracticeDetail")}</p></div>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </section>
+        </div>
+        <div className="today-agenda">
+          <section data-tone="plan">
+            <h2><CalendarDays size={17} aria-hidden="true" />{t("todayTasks")}</h2>
+            {tasks.length ? <ul className="exam-task-list">{tasks.map(task => {
+              const taskHref = task.activity && activityHref(task.activity);
+              return <li key={task.id}>
+                <label><input type="checkbox" checked={task.done} onChange={() => toggleTask(task.id)} /><span>{task.title}</span></label>
+                <div className="exam-domain-actions"><small>{task.minutes} {t("minute")}</small>
+                  {taskHref && <Link className="text-link" href={taskHref} aria-label={t("open") + " · " + task.title}>{t("open")}</Link>}
+                </div>
+              </li>;
+            })}</ul> : <p className="exam-muted">{t("noTasks")}</p>}
+            <Link className="text-link today-text-action" href={tasks.length ? "/planner" : "/planner?new=1"}>
+              {t(tasks.length ? "scheduleTab" : "todayAddTask")}<ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          </section>
+          {due.length > 0 && <section data-tone="results">
+            <h2><RotateCcw size={17} aria-hidden="true" />{t("due")}</h2>
+            <ul className="exam-review-list">{due.slice(0, 3).map(item => <li key={item.id}><Link href={item.href}>{item.title}</Link></li>)}</ul>
+            <Link className="text-link today-text-action" href="/workspace/review">{t("review")}<ArrowRight size={15} aria-hidden="true" /></Link>
+          </section>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PathPage() {
+  const { t } = useExamText();
+  return (
+    <div className="exam-page">
+      <PageTitle title={t("prep")}>{t("parallelExams")}</PageTitle>
+      <ExamTrackCards />
+    </div>
+  );
+}
+
+export function ExamTrackPage({ track }: { track: TrackId }) {
+  const { progress } = useProgress();
+  const { t, trackName, locale } = useExamText();
+  const exam = progress.examPreparation;
+  const goal = exam.goals[track];
+  const config = examTracks[track];
+  const { checked } = trackPractice(exam, track);
+  const schoolDomains = config.domains.filter(domain => domain.schoolLessonId);
+  return (
+    <div className="exam-page">
+      <header className="exam-heading">
+        <Link className="text-link" href="/preparation">{t("allExamTracks")}</Link>
+        <h1>{trackName(track)}</h1>
+        <p>{t("examTopicMapIntro")}</p>
+        <div className="exam-actions">
+          <Action href={"/questions?track=" + track}>{t("drillQuestions")}</Action>
+        </div>
+      </header>
+      <ExamLessonCards key={track} track={track} />
+      <details className="exam-panel exam-disclosure exam-track-extras">
+        <summary>{t("examTrackExtras")}</summary>
+        {goal && <GoalSummary goal={goal} track={track} />}
+        <div className="exam-actions">
+          <Action href={"/setup?track=" + track}>{t(goal ? "edit" : "addGoal")}</Action>
+          <Action href="/planner">{t("scheduleTab")}</Action>
+          <Action href={sampleHref(track)}>{t("sampleAvailable")}</Action>
+          {checked.length > 0 && <Action href={sampleHref(track) + "&review=1"}>{t("reviewSample")}</Action>}
+          <Action href="/mock-exams">{t("mock")}</Action>
+        </div>
+        {schoolDomains.length > 0 && <details className="exam-disclosure">
+          <summary>{t("school")}</summary>
+          {locale !== "ru" && <p>{t("schoolLanguage")}</p>}
+          <ul className="exam-domain-list">{schoolDomains.map(domain => <li key={domain.id}>
+            <Link href={"/learn/" + domain.schoolLessonId}>{localize(domain.name, locale)}</Link>
+          </li>)}</ul>
+        </details>}
+        <a className="exam-source" href={config.source}>{t("official")} <ExternalLink size={14} aria-hidden="true" /></a>
+        <p className="exam-muted">{t("inProgress")}</p>
+      </details>
+    </div>
+  );
+}
+
+export function DemoPage({ requested, review, questionId }: { requested?: TrackId; review: boolean; questionId?: string }) {
+  const { t, trackName } = useExamText();
+  const track = requested ?? samples.find(sample => sample.id === questionId)?.track;
+  if (!track) return (
+    <div className="exam-page">
+      <PageTitle title={t("examSampleExtra")}>{t("demoIntro")}</PageTitle>
+      <ExamTrackCards practice />
+    </div>
+  );
+
+  return (
+    <div className="exam-page">
+      <PageTitle title={t("examSampleExtra")}>{trackName(track)}</PageTitle>
+      <DemoTrack key={track} track={track} review={review} questionId={questionId} />
+      <div className="exam-actions">
+        <Action href={examHref(track)}>{t("examQuickCancel")}</Action>
+        <Action href="/demo">{t("allExamTracks")}</Action>
+      </div>
+      <p className="exam-muted">{t("demoIntro")}</p>
+    </div>
+  );
+}
+
+function DemoTrack({ track, review, questionId }: { track: TrackId; review: boolean; questionId?: string }) {
+  const { progress } = useProgress();
+  const { t } = useExamText();
+  const { goals, answers } = progress.examPreparation;
+  const { questions } = trackPractice(progress.examPreparation, track);
+  const [index, setIndex] = useState(() => {
+    const selected = questions.findIndex(item => item.id === questionId);
+    return selected >= 0 ? selected : Math.max(0, questions.findIndex(item => (answers[item.id] !== undefined) === review));
+  });
+  const [language, setLanguage] = useState<Locale>(goals[track]?.language ?? examTracks[track].languages[0]);
+  const question = questions[index];
+  return (
+    <section className="exam-panel exam-demo">
+      <div className="exam-demo-tools">
+        <nav className="exam-question-nav" aria-label={t("demo")}>
+          {questions.map((sample, i) => <button type="button" className="button secondary" aria-current={i === index ? "step" : undefined}
+            aria-label={t("question") + " " + (i + 1) + (answers[sample.id] === undefined ? "" : " · " + t("recorded"))}
+            key={sample.id} onClick={() => setIndex(i)}>{i + 1}{answers[sample.id] !== undefined && <Check size={14} aria-hidden="true" />}</button>)}
+        </nav>
+        {examTracks[track].languages.length > 1 && <label className="exam-demo-language">{t("itemLanguage")}
+          <select value={language} onChange={event => setLanguage(event.target.value as Locale)}>
+            {examTracks[track].languages.map(id => <option key={id} lang={id} value={id}>{languageNames[id]}</option>)}
+          </select>
+        </label>}
+      </div>
+      <DemoQuestion key={question.id} sample={question} language={language} next={index + 1 < questions.length ? () => setIndex(index + 1) : undefined} />
+    </section>
+  );
+}
+
+function DemoQuestion({ sample, language, next }: { sample: typeof samples[number]; language: Locale; next?: () => void }) {
+  const { progress, updateExam } = useProgress();
+  const { locale, t } = useExamText();
+  const saved = progress.examPreparation.answers[sample.id];
+  const checked = saved !== undefined;
+  const correct = checked && sampleResult(sample, saved);
+  function check(submitted: string, result: boolean) {
+    updateExam(exam => ({ ...exam, answers: { ...exam.answers, [sample.id]: submitted } }));
+    playSound(result ? "correct" : "incorrect", progress.soundEnabled, progress.soundVolume);
+  }
+
+  return (
+    <>
+      <h2 lang={language}>{sample.prompt[language]}</h2>
+      {sample.formula && <div className="exam-formula"><Formula value={sample.formula} /></div>}
+      {checked ? <div className="exam-feedback" data-correct={Boolean(correct)}>
+        <p role="status"><strong>{t(correct ? "correct" : "incorrect")}</strong> · {t("answer")} <bdi>{saved}</bdi></p>
+        <h3>{t("worked")}</h3><p>{localize(sample.worked, locale)}</p>
+        {next ? <button type="button" className="button" onClick={next}>{t("another")}<ArrowRight size={16} aria-hidden="true" /></button>
+          : <Action href="/progress">{t("seeResults")}</Action>}
+      </div> : <ExamQuestionForm question={sample} onAnswer={check} />}
+      {!checked && <details className="exam-disclosure exam-hint"><summary>{t("hint")}</summary><p>{localize(sample.hint, locale)}</p></details>}
+      <PracticeScratchpad questionId={"exam:" + sample.id} />
+    </>
+  );
+}
+
+export function MockExamsPage() {
+  const { t } = useExamText();
+  return <div className="exam-page">
+    <PageTitle title={t("mock")}>{t("mockBody")}</PageTitle>
+    <section className="exam-panel">
+      <h2>{t("noMock")}</h2>
+      <ul className="exam-domain-list">
+        <li><strong>SAT · Bluebook</strong><a href={examTracks["sat-math"].practiceSource}>{t("officialPractice")}<ExternalLink size={14} aria-hidden="true" /></a></li>
+        <li><strong>{t("unt")}</strong><a href={examTracks["unt-profile"].practiceSource}>{t("officialMockInfo")}<ExternalLink size={14} aria-hidden="true" /></a></li>
+      </ul>
+      <p>{t("externalResults")}</p>
+    </section>
+  </div>;
+}
+
+export function ExamProgressPage() {
+  const { progress } = useProgress();
+  const { t, trackName, locale } = useExamText();
+  const { answers } = progress.examPreparation;
+  const tracks = trackIds.filter(id => trackPractice(progress.examPreparation, id).checked.length > 0);
+  const lessons = trackIds.flatMap(id => examTrackTopics(progress.examPreparation, id))
+    .filter(({ status, skipped }) => status.answered > 0 || skipped);
+  return <div className="exam-page">
+    <PageTitle title={t("progress")}>{t("sampleProgressHelp")}</PageTitle>
+    <section className="exam-panel">
+      <h2>{t("examLessons")}</h2>
+      {lessons.length ? <ul className="exam-result-list">{lessons.map(entry =>
+        <li key={entry.topic.id}><h3>{trackName(entry.topic.track)} · {localize(entry.topic.title, locale)}</h3>
+          {entry.skipped && <p className="exam-muted">{t("examTopicSkipped")}</p>}
+          {entry.status.answered > 0 && <dl className="exam-facts">
+            <div><dt>{t("checkedCount")}</dt><dd>{entry.status.answered}/{entry.status.total}</dd></div>
+            {entry.status.answeredChecks > 0 && <div><dt>{t("examLessonCheck")} · {t("correctCount")}</dt>
+              <dd>{entry.status.correctChecks}/{entry.status.answeredChecks}</dd></div>}
+          </dl>}
+          <Action href={examTopicHref(entry.topic)}>{t(examTopicCta(entry, progress.lessonPositions))}</Action>
+        </li>
+      )}</ul> : <><p>{t("noResults")}</p><Action href="/preparation" primary>{t("examLessons")}</Action></>}
+    </section>
+    {tracks.length > 0 && <section className="exam-panel">
+      <h2>{t("demoResults")}</h2>
+      <ul className="exam-result-list">{tracks.map(id => {
+        const { checked: attempts } = trackPractice(progress.examPreparation, id);
+        return <li key={id}><h3>{trackName(id)}</h3>
+          <dl className="exam-facts"><div><dt>{t("checkedCount")}</dt><dd>{attempts.length}</dd></div>
+            <div><dt>{t("correctCount")}</dt><dd>{attempts.filter(sample => sampleResult(sample, answers[sample.id])).length}</dd></div></dl>
+          <Action href={sampleHref(id) + "&review=1"}>{t("reviewSample")}</Action>
+        </li>;
+      })}</ul>
+    </section>}
+    <section className="exam-panel exam-horizontal">
+      <div><h2>{t("schoolProgress")}</h2><p>{t("schoolLanguage")}</p></div>
+      <Action href="/analytics">{t("schoolProgress")}</Action>
+    </section>
+    <p className="exam-muted">{t("externalResults")}</p>
+  </div>;
+}
