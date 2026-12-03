@@ -58,7 +58,7 @@ export type Progress = {
   attempts: Attempt[];
   theme: Theme;
   explanationLevel: ExplanationLevel;
-  soundEnabled: boolean;
+  soundMuted: boolean;
   soundVolume: number;
   lastLesson: string | null;
   focusMode: boolean;
@@ -79,7 +79,7 @@ export function emptyProgress(): Progress {
     attempts: [],
     theme: "system",
     explanationLevel: "standard",
-    soundEnabled: false,
+    soundMuted: false,
     soundVolume: 0.25,
     lastLesson: null,
     focusMode: false,
@@ -174,7 +174,8 @@ export function readProgress(raw: string | null): Progress {
       Object.entries(value.completedLessons),
     ) as Record<string, string>,
     theme: value.theme as Theme,
-    soundEnabled: value.soundEnabled === true,
+    // Older saves used an off default and did not record whether it was chosen.
+    soundMuted: value.soundMuted === true,
     soundVolume:
       typeof value.soundVolume === "number" &&
       Number.isFinite(value.soundVolume)

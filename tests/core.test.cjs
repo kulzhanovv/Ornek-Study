@@ -247,13 +247,18 @@ test("graph parser permits school formulas and rejects code/assignments", () => 
 });
 test("old progress migrates and malformed saves are rejected", () => {
   const old = emptyProgress();
-  delete old.soundEnabled;
+  delete old.soundMuted;
+  old.soundEnabled = false;
   delete old.soundVolume;
   delete old.graphs;
   delete old.lastLesson;
   old.completedLessons.quadratic = "2026-11-15";
   const result = readProgress(JSON.stringify(old));
-  assert.equal(result.soundEnabled, false);
+  assert.equal(readProgress(null).soundMuted, false);
+  assert.equal(result.soundMuted, false);
+  assert.equal(result.soundVolume, 0.25);
+  const muted = { ...result, soundMuted: true, soundVolume: 0.5 };
+  assert.deepEqual(readProgress(JSON.stringify(muted)), muted);
   assert.deepEqual(result.graphs, []);
   assert.equal(result.completedLessons.quadratic, "2026-11-15");
   assert.throws(() => readProgress('{"version":2}'));
