@@ -120,27 +120,29 @@ function DrillItem({ item, number, heading, context, language, onNext, onCorrect
       <p className="exam-kicker">{t("question")} {number} · {context}</p>
       <h2 lang={language} ref={heading} tabIndex={-1}>{prompt}</h2>
       {question.formula && <div className="exam-formula"><Formula value={question.formula} /></div>}
-      {result ? (
+      {!result?.correct && <ExamQuestionForm question={question} previousAnswer={result?.answer} onAnswer={(answer, correct) => {
+        setResult({ answer, correct });
+        if (correct) {
+          onCorrect();
+          requestAnimationFrame(() => feedback.current?.focus());
+        }
+        playSound(correct ? "correct" : "incorrect", progress.soundEnabled, progress.soundVolume);
+      }} />}
+      {result && (
         <div className="exam-feedback" data-correct={result.correct}>
           <p ref={feedback} tabIndex={-1} role="status">
             <strong>{t(result.correct ? "correct" : "incorrect")}</strong> · {t("answer")} <bdi>{result.answer}</bdi>
           </p>
           {!result.correct && mistake && isCorrectAnswer(result.answer, mistake.answer) && <p>{localize(mistake.note, locale)}</p>}
+          {!result.correct && <p>{t("drillTryAgain")}</p>}
           <details className="exam-disclosure">
             <summary>{t("drillShowSolution")}</summary>
             {item.kind === "sample" ? <p>{localize(item.question.worked, locale)}</p> :
               <ExplanationSteps steps={item.question.steps.map(step => ({ ...step, text: localize(step.text, locale) }))} />}
           </details>
         </div>
-      ) : (
-        <ExamQuestionForm question={question} onAnswer={(answer, correct) => {
-          setResult({ answer, correct });
-          if (correct) onCorrect();
-          playSound(correct ? "correct" : "incorrect", progress.soundEnabled, progress.soundVolume);
-          requestAnimationFrame(() => feedback.current?.focus());
-        }} />
       )}
-      {!result && question.hint && <details className="exam-disclosure exam-hint">
+      {!result?.correct && question.hint && <details className="exam-disclosure exam-hint">
         <summary>{t("hint")}</summary>
         <p>{localize(question.hint, locale)}</p>
       </details>}

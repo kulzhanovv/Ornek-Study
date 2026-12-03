@@ -13,7 +13,7 @@ const { examLessonPositionId, examTopicHref, examTopics } = require("../src/lib/
 const { examReaderSteps, examReadingPosition } = require("../src/lib/exam-reading.ts");
 const { examReadingNotes } = require("../src/lib/exam-reader-content.ts");
 const { activityHref, preparationStep } = require("../src/lib/preparation-flow.ts");
-const { scratchpadKey, readScratchpadInk, maxInkPoints, paperWidth, paperHeight } = require("../src/lib/scratchpad.ts");
+const { scratchpadKey, readScratchpadDrawing, maxInkPoints, maxPaperHeight, paperWidth, paperHeight } = require("../src/lib/scratchpad.ts");
 const { drillQuestions, shuffleDrill } = require("../src/lib/exam-drill.ts");
 
 test("exam drill filters by track and topic without exposing lesson checks", () => {
@@ -59,12 +59,18 @@ test("scratchpads keep question and account boundaries and restore bounded ink",
     { tool: "pen", points: [[0, 0], [paperWidth, paperHeight]] },
     { tool: "eraser", points: [[1, 1]] },
   ];
-  assert.deepEqual(readScratchpadInk(JSON.stringify(strokes)), strokes);
-  assert.deepEqual(readScratchpadInk(null), []);
-  assert.deepEqual(readScratchpadInk("{"), []);
-  assert.deepEqual(readScratchpadInk('[{"tool":"pen","points":[[-1,0]]}]'), []);
-  assert.deepEqual(readScratchpadInk('[{"tool":"pen","points":[[null,0]]}]'), []);
-  assert.deepEqual(readScratchpadInk(JSON.stringify([{ tool: "pen", points: Array(maxInkPoints + 1).fill([1, 1]) }])), []);
+  const empty = { height: paperHeight, strokes: [] };
+  assert.deepEqual(readScratchpadDrawing(JSON.stringify(strokes)), { height: paperHeight, strokes });
+  assert.deepEqual(readScratchpadDrawing(null), empty);
+  assert.deepEqual(readScratchpadDrawing("{"), empty);
+  assert.deepEqual(readScratchpadDrawing('[{"tool":"pen","points":[[-1,0]]}]'), empty);
+  assert.deepEqual(readScratchpadDrawing('[{"tool":"pen","points":[[null,0]]}]'), empty);
+  assert.deepEqual(readScratchpadDrawing(JSON.stringify([{ tool: "pen", points: Array(maxInkPoints + 1).fill([1, 1]) }])), empty);
+
+  const extended = { height: paperHeight * 2, strokes: [...strokes, { tool: "pen", points: [[100, paperHeight + 1]] }] };
+  assert.deepEqual(readScratchpadDrawing(JSON.stringify(extended)), extended);
+  assert.deepEqual(readScratchpadDrawing(JSON.stringify({ ...extended, height: paperHeight })), empty);
+  assert.deepEqual(readScratchpadDrawing(JSON.stringify({ ...extended, height: maxPaperHeight + paperHeight })), empty);
 });
 
 test("exam reading resumes per topic, including when no answer has been submitted yet", () => {

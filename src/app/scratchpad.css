@@ -59,12 +59,15 @@
 
 .scratchpad-modes,
 .scratchpad-tools,
-.scratchpad-confirm {
+.scratchpad-confirm,
+.scratchpad-paper-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
+
+.scratchpad-paper-footer { margin-block-start: 8px; gap: 8px 12px; }
 
 .scratchpad :is(.button, .icon-button) {
   min-height: 44px;
@@ -110,7 +113,6 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 3 / 2;
   touch-action: none;
   cursor: crosshair;
 }
