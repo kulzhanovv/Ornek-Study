@@ -437,7 +437,7 @@ export function ProgressProvider({
 
   const setSound = useCallback(
     (soundEnabled: boolean, soundVolume: number) =>
-      update((v) => ({ ...v, soundEnabled, soundVolume })),
+      update((v) => ({ ...v, soundMuted: !soundEnabled, soundVolume })),
     [update],
   );
   const setLastLesson = useCallback(

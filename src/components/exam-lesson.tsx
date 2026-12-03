@@ -61,7 +61,7 @@ function LessonQuestion({ question, questionLanguage, guided }: {
     }
     updateExam(exam => exam.answers[question.id] !== undefined
       ? exam : { ...exam, answers: { ...exam.answers, [question.id]: submitted } });
-    playSound(result ? "correct" : "incorrect", progress.soundEnabled, progress.soundVolume);
+    playSound(result ? "correct" : "incorrect", !progress.soundMuted, progress.soundVolume);
     requestAnimationFrame(() => feedback.current?.focus());
   }
 

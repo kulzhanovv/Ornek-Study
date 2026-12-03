@@ -200,7 +200,7 @@ function ProblemWorkspace({
     });
     playSound(
       correct ? "correct" : "incorrect",
-      progress.soundEnabled,
+      !progress.soundMuted,
       progress.soundVolume,
     );
   }

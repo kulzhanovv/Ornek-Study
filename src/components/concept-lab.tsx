@@ -252,7 +252,7 @@ export function ConceptLab({ id }: { id: string }) {
                 setChoice(i);
                 playSound(
                   i === check.correct ? "correct" : "incorrect",
-                  progress.soundEnabled,
+                  !progress.soundMuted,
                   progress.soundVolume,
                 );
               }}

@@ -54,13 +54,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
   useEffect(() => { toolMenu.current?.hidePopover(); }, [pathname]);
   useEffect(() => {
+    if (!ready) return;
     const click = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest("button:not(:disabled),a"))
-        playSound("click", progress.soundEnabled, progress.soundVolume);
+        playSound("click", !progress.soundMuted, progress.soundVolume);
     };
     document.addEventListener("click", click);
     return () => document.removeEventListener("click", click);
-  }, [progress.soundEnabled, progress.soundVolume]);
+  }, [ready, progress.soundMuted, progress.soundVolume]);
 
   function navLink(item: NavItem, mobile = false) {
     const { href, label, icon: Icon } = item;

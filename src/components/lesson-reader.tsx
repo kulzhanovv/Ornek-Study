@@ -61,7 +61,7 @@ export function LessonDetail({ id }: { id: string }) {
   function finish() {
     completeLesson(id);
     setCelebrate(true);
-    playSound("correct", progress.soundEnabled, progress.soundVolume);
+    playSound("correct", !progress.soundMuted, progress.soundVolume);
   }
   return (
     <article className="stack lesson-reader">

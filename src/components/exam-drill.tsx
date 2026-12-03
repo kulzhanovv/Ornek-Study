@@ -126,7 +126,7 @@ function DrillItem({ item, number, heading, context, language, onNext, onCorrect
           onCorrect();
           requestAnimationFrame(() => feedback.current?.focus());
         }
-        playSound(correct ? "correct" : "incorrect", progress.soundEnabled, progress.soundVolume);
+        playSound(correct ? "correct" : "incorrect", !progress.soundMuted, progress.soundVolume);
       }} />}
       {result && (
         <div className="exam-feedback" data-correct={result.correct}>

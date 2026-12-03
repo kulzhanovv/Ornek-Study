@@ -409,7 +409,7 @@ function DemoQuestion({ sample, language, next }: { sample: typeof samples[numbe
   const correct = checked && sampleResult(sample, saved);
   function check(submitted: string, result: boolean) {
     updateExam(exam => ({ ...exam, answers: { ...exam.answers, [sample.id]: submitted } }));
-    playSound(result ? "correct" : "incorrect", progress.soundEnabled, progress.soundVolume);
+    playSound(result ? "correct" : "incorrect", !progress.soundMuted, progress.soundVolume);
   }
 
   return (
