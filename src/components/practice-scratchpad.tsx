@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { Eraser, PenLine, Trash2, Undo2 } from "lucide-react";
+import { Eraser, PenLine, Plus, Trash2, Undo2 } from "lucide-react";
 import { localize, type Locale } from "@/lib/exams";
 import { examText, type ExamTextKey } from "@/lib/exam-text";
 import {
-  maxInkPoints, maxInkStrokes, maxScratchpadText, paperHeight, paperWidth, readScratchpadInk, scratchpadKey,
-  type InkPoint, type InkStroke,
+  maxInkPoints, maxInkStrokes, maxPaperHeight, maxScratchpadText, paperHeight, paperWidth, readScratchpadDrawing, scratchpadKey,
+  type InkPoint, type InkStroke, type ScratchpadDrawing,
 } from "@/lib/scratchpad";
 import { useAccount } from "./account-boundary";
 import { useExamText } from "./exam-locale";
@@ -32,7 +32,10 @@ function pointOnPaper(event: PointerEvent<HTMLCanvasElement>): InkPoint {
   const rect = event.currentTarget.getBoundingClientRect();
   const scaled = (relative: number, displaySize: number, paperSize: number) =>
     Math.round(Math.min(paperSize, Math.max(0, relative * paperSize / displaySize)));
-  return [scaled(event.clientX - rect.left, rect.width, paperWidth), scaled(event.clientY - rect.top, rect.height, paperHeight)];
+  return [
+    scaled(event.clientX - rect.left, rect.width, event.currentTarget.width),
+    scaled(event.clientY - rect.top, rect.height, event.currentTarget.height),
+  ];
 }
 
 function paint(context: CanvasRenderingContext2D, tool: InkStroke["tool"], from: InkPoint, to?: InkPoint) {
@@ -55,7 +58,9 @@ function paint(context: CanvasRenderingContext2D, tool: InkStroke["tool"], from:
 function Drawing({ storageKey, t }: { storageKey: string; t: Translate }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const active = useRef<{ pointerId: number; stroke: InkStroke } | null>(null);
-  const [strokes, setStrokes] = useState(() => readScratchpadInk(readLocal(storageKey)));
+  const [drawing, setDrawing] = useState(() => readScratchpadDrawing(readLocal(storageKey)));
+  const { height, strokes } = drawing;
+  const [extensionMessage, setExtensionMessage] = useState(false);
   const [tool, setTool] = useState<InkStroke["tool"]>("pen");
   const [saved, setSaved] = useState(true);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -65,16 +70,17 @@ function Drawing({ storageKey, t }: { storageKey: string; t: Translate }) {
   useEffect(() => {
     const context = canvas.current?.getContext("2d");
     if (!context) return;
-    context.clearRect(0, 0, paperWidth, paperHeight);
+    context.clearRect(0, 0, paperWidth, height);
     for (const { tool, points } of strokes) {
       paint(context, tool, points[0]);
       for (let i = 1; i < points.length; i++) paint(context, tool, points[i - 1], points[i]);
     }
-  }, [strokes]);
+  }, [height, strokes]);
 
-  function update(next: InkStroke[]) {
-    setStrokes(next);
-    setSaved(saveLocal(storageKey, next.length ? JSON.stringify(next) : ""));
+  function update(next: ScratchpadDrawing) {
+    setDrawing(next);
+    const hasDraft = next.strokes.length > 0 || next.height > paperHeight;
+    setSaved(saveLocal(storageKey, hasDraft ? JSON.stringify(next) : ""));
   }
 
   function start(event: PointerEvent<HTMLCanvasElement>) {
@@ -104,7 +110,7 @@ function Drawing({ storageKey, t }: { storageKey: string; t: Translate }) {
     if (event.type === "pointerup") move(event);
     const { stroke } = active.current;
     active.current = null;
-    update([...strokes, stroke]);
+    update({ height, strokes: [...strokes, stroke] });
   }
 
   return (
@@ -117,7 +123,7 @@ function Drawing({ storageKey, t }: { storageKey: string; t: Translate }) {
           <Eraser size={16} aria-hidden="true" />{t("scratchpadEraser")}
         </button>
         <button className="icon-button" type="button" aria-label={t("scratchpadUndo")} title={t("scratchpadUndo")}
-          disabled={!strokes.length} onClick={() => { if (!active.current) update(strokes.slice(0, -1)); }}>
+          disabled={!strokes.length} onClick={() => { if (!active.current) update({ height, strokes: strokes.slice(0, -1) }); }}>
           <Undo2 size={17} aria-hidden="true" />
         </button>
         <button className="icon-button" type="button" aria-label={t("scratchpadClear")} title={t("scratchpadClear")}
@@ -128,13 +134,26 @@ function Drawing({ storageKey, t }: { storageKey: string; t: Translate }) {
       </div>
       {confirmClear && <div className="scratchpad-confirm">
         <p>{t("scratchpadClearQuestion")}</p>
-        <button type="button" className="button secondary" onClick={() => { update([]); setConfirmClear(false); }}>{t("scratchpadConfirm")}</button>
+        <button type="button" className="button secondary" onClick={() => { update({ height, strokes: [] }); setConfirmClear(false); }}>{t("scratchpadConfirm")}</button>
         <button type="button" className="button secondary" onClick={() => setConfirmClear(false)}>{t("scratchpadCancel")}</button>
       </div>}
       <div className="scratchpad-paper" data-eraser={tool === "eraser" || undefined}>
-        <canvas ref={canvas} width={paperWidth} height={paperHeight} aria-label={t("scratchpadPaper")}
+        <canvas ref={canvas} width={paperWidth} height={height} aria-label={t("scratchpadPaper")}
           onPointerDown={start} onPointerMove={move} onPointerUp={finish}
           onPointerCancel={finish} onLostPointerCapture={finish} />
+      </div>
+      <div className="scratchpad-paper-footer">
+        <button className="button secondary" type="button" disabled={height >= maxPaperHeight || full}
+          onClick={() => {
+            if (active.current) return;
+            update({ height: height + paperHeight, strokes });
+            setExtensionMessage(true);
+          }}>
+          <Plus size={16} aria-hidden="true" />{t("scratchpadExtend")}
+        </button>
+        <span className="scratchpad-caption" role="status">
+          {height >= maxPaperHeight ? t("scratchpadMaxHeight") : extensionMessage ? t("scratchpadExtended") : ""}
+        </span>
       </div>
       {full && <p className="scratchpad-notice" role="status">{t("scratchpadInkLimit")}</p>}
       {!saved && <p className="scratchpad-notice" role="status">{t("scratchpadSaveError")}</p>}
