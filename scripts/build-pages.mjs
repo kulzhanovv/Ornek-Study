@@ -20,7 +20,7 @@ try {
   if (accountsOrigin) {
     const dir = resolve(staged, "src/app/account");
     mkdirSync(dir);
-    writeFileSync(resolve(dir, "page.tsx"), 'export { HostedAccountPage as default } from "@/components/hosted-account-page";\n');
+    writeFileSync(resolve(dir, "page.tsx"), 'export { HostedAccountPage as default, metadata } from "@/components/hosted-account-page";\n');
   }
   const result = spawnSync(process.execPath, [resolve("node_modules/next/dist/bin/next"), "build", "--webpack"], {
     cwd: staged, stdio: "inherit",
