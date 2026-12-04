@@ -13,6 +13,7 @@ try {
   for (const path of ["src", "public", "package.json", "tsconfig.json", "next.config.ts", "postcss.config.mjs"]) {
     cpSync(path, resolve(staged, path), { recursive: true });
   }
+  rmSync(resolve(staged, "src/proxy.ts"), { force: true });
   for (const path of ["api", "account", "brand", ...["lab", "library", "notebook"].map(kind => "workspace/" + kind + "/[id]")]) {
     rmSync(resolve(staged, "src/app", path), { recursive: true });
   }
