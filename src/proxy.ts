@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
   if (hostedAccount) {
     // Next.js applies the request nonce to its rendered scripts. The host's injected badge has no nonce.
     const nonce = randomBytes(16).toString("base64");
-    policy += `; script-src 'self' 'nonce-${nonce}'`;
+    policy += `; script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`;
     headers.set("Content-Security-Policy", policy);
   }
 
