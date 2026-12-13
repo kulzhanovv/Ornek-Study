@@ -79,7 +79,7 @@ function CourseLink({ track }: { track: TrackId }) {
     <span>
       <span className={css.sr}>{sat ? "SAT Math" : t("unt")} · </span>
       <strong>{title}</strong>
-      {sat && <span className={css.syllabus}>{localize(["Уравнения, системы и наклон прямой", "Теңдеулер, жүйелер және түзудің көлбеулігі", "Equations, systems and slope"], locale)}</span>}
+      {sat && <span className={css.syllabus}>{localize(["Уравнения, модели и неравенства", "Теңдеулер, модельдер мен теңсіздіктер", "Equations, models and inequalities"], locale)}</span>}
       <small>{t("lessonsTab")} {done}/{entries.length}
         {skipped > 0 && " · " + localize(["Пропущено", "Өткізілді", "Skipped"], locale) + " " + skipped}
         {goal != null && " · " + t("target") + " " + goal + "/" + examTracks[track].target.max}
