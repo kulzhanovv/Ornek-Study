@@ -20,6 +20,7 @@ import { ExplanationSelector, ExplanationSteps, Formula } from "./explanations";
 import { FocusToggle } from "./learning-feedback";
 import { LessonReadingLayout } from "./lesson-reading-layout";
 import { PracticeScratchpad } from "./practice-scratchpad";
+import { ExamFigure } from "./exam-figures";
 
 const stepTitles = {
   idea: "examReadIdea",
@@ -232,6 +233,7 @@ export function ExamLessonPage({ topicId }: { topicId: string }) {
           </p>
           {lesson.example.formula && <Formula value={lesson.example.formula} />}
           {track === "sat-math" && <Translation prompt={lesson.example.prompt} />}
+          <ExamFigure id={lesson.id} locale={locale} />
           <StepList steps={lesson.example.steps} titles={notes.exampleTitles} />
         </>}
         {step === "deeper" && <StepList steps={[notes.deeper]} />}

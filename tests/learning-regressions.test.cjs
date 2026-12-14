@@ -379,6 +379,9 @@ test("exam study content has distinct practice and check questions with valid fo
     "sequence-term": [29,-3,20,19], "sequence-sum": [100,77,28,236],
     "median-range": [7,8,22,5], "frequency-tables": [11,23,18,55],
     "linear-models": [38,54,18,35], "linear-inequalities": [17,4,22,19],
+    "geometric-term": [16,18,3,-27], "geometric-sum": [13,18,-5,600],
+    "boundary-length": [18,18,19,81], "area-scale": [12,15,36,52],
+    "sat-factors": [5,4,7,3], "sat-vertex": [7,-18,4,1],
   };
   const ids = new Set(samples.map(item => item.id));
   for (const lesson of Object.values(examTopics).flat()) {
@@ -769,6 +772,12 @@ test("independently checked answers for all v1 question families", () => {
     "frequency-tables": { count:13, missing:10, total:23, share:90 },
     "linear-models": { start:25, change:20, fee:4, predict:29 },
     "linear-inequalities": { strict:4, negative:5, boxes:6, limit:5 },
+    "geometric-term": { next:100, shrink:4, ratio:5, alternate:-500 },
+    "geometric-sum": { three:124, first:4, signed:-416, savings:120 },
+    "boundary-length": { fence:26, width:4, wall:17, gate:31 },
+    "area-scale": { tiles:36, cut:42, scale:100, path:22 },
+    "sat-factors": { greater:5, smaller:4, constant:36, intercept:4 },
+    "sat-vertex": { peak:9, where:-4, axis:5, complete:5 },
   };
   for (const [topic, families] of Object.entries(variantFamilies)) {
     for (const [family, make] of Object.entries(families)) {
@@ -810,6 +819,32 @@ test("new chapters validate every seed, diagnostic, equation and quick check", (
   const sum = numbers => numbers.reduce((v,x) => v+x,0);
   const sorted = numbers => numbers.sort((x,y) => x-y);
   const rules = {
+    "geometric-term": {
+      next:(x,a,b)=>x/(a*b)===b, shrink:(x,a,b)=>x*b**3===a*b*b*b,
+      ratio:(x,a,b)=>x>0 && a*x*x===a*b*b, alternate:(x,a,b)=>x===a*(-b)**3
+    },
+    "geometric-sum": {
+      three:(x,a,b)=>x===a+a*b+a*b*b, first:(x,a,b)=>x+x*b+x*b*b===a*(1+b+b*b),
+      signed:(x,a,b)=>x===a-a*b+a*b*b-a*b**3, savings:(x,a,b)=>x===a*b+a*b*b
+    },
+    "boundary-length": {
+      fence:(x,a,b)=>x===a+a+b+a+a+b, width:(x,a,b)=>2*(x+a+b)===4*a+2*b,
+      wall:(x,a,b)=>x+(a+b)===2*(a+a+b), gate:(x,a,b)=>x+b===4*(a+b)
+    },
+    "area-scale": {
+      tiles:(x,a,b)=>x/a===a+b, cut:(x,a,b)=>x+6===(a+2)*(b+3),
+      scale:(x,a,b)=>x/b**2===a, path:(x,a,b)=>x===2*(a+2)+2*b
+    },
+    "sat-factors": {
+      greater:(x,a,b)=>(x+a)*(x-b)===0 && x>0,
+      smaller:(x,a,b)=>x*x-(2*a+b)*x+a*(a+b)===0 && x<(2*a+b)/2,
+      constant:(x,a,b)=>a*a-(2*a+b)*a+x===0,
+      intercept:(x,a,b)=>x>0 && x*x+b*x-a*(a+b)===0
+    },
+    "sat-vertex": {
+      peak:(x,a,b)=>x===a+b, where:(x,a,b)=>(x+a)**2+b===b,
+      axis:(x,a,b)=>x+a===a+2*b-x, complete:(x,a,b)=>a*a-2*a*a+a*a+b===x
+    },
     "sequence-term": {
       forward:(x,a,b) => x === series(a,b,8).at(-1),
       gap:(x,a,b) => a+5*b+5*x === a,
@@ -848,6 +883,8 @@ test("new chapters validate every seed, diagnostic, equation and quick check", (
     }
   };
   const quick = {
+    "geometric-term":[3,32], "geometric-sum":[15,42], "boundary-length":[18,15],
+    "area-scale":[24,32], "sat-factors":[-4,4], "sat-vertex":[2,-3],
     "sequence-term":[19,-2], "sequence-sum":[34,70], "median-range":[5,8],
     "frequency-tables":[9,50], "linear-models":[9,-2], "linear-inequalities":[4,6]
   };
@@ -871,7 +908,7 @@ test("new chapters validate every seed, diagnostic, equation and quick check", (
       }
     }
   }
-  assert.equal(seen.size,5760);
+  assert.equal(seen.size,11520);
 });
 
 test("every exam lesson starts and resumes its own five-question drill", () => {
